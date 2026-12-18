@@ -256,6 +256,64 @@ ENCHANT_GROUPS = {  # group id -> (label, enchantments, trait)
     "inky": ("Inky", ["INKY"], "type_cost"),
 }
 COMMON_ENCHANT_RUNS = 100
+# Older versions (history/older, from build_older_history.py) add to enchantments and combos with
+# a recency decay: the first version past the ones read daily (VERSION_WEIGHTS) counts
+# VERSION_WEIGHTS[-1] * OLDER_DECAY, each older one OLDER_DECAY times the one after it.
+# Enchantments: always for the trait buckets (with the card's type/cost/hits as it was then:
+# "Replay on Powers costing 1" holds across reworks), per card only if the card plays the same now,
+# never for an enchantment that works differently now. Combos: cards/relics changed since (nerf,
+# buff, rework) are left out with all their pairs.
+OLDER_DECAY = 0.8
+# Changes since an older version: buffed items keep their old combos (they only got better), nerfed
+# ones keep them weakened (NERF_COMBO_CUT at most, see finish) with a note, reworked ones are left out.
+NERF_COMBO_CUT = 0.5
+MAX_COMBOS_PER_TABLE = 60  # strongest combos kept per character + party (see finish)
+NERF_NOTE_SHARE = 0.1  # note a nerf when at least this share of the pair's runs predate it
+OLDER_HISTORY = HERE / "history" / "older"
+# How each enchantment works per version (its text, stacking, what it applies to), committed like
+# history/items.json, so results from a version where an enchantment worked differently are dropped.
+ENCHANT_BEHAVIOR = HERE / "history" / "enchantments.json"
+BEHAVIOR_FIELDS = ("description", "extra_card_text", "card_type", "applicable_to", "is_stackable")
+
+
+def enchantment_behavior(versions: list[str]) -> dict[str, dict[str, dict]]:
+    """version -> enchantment id -> behaviour; adds missing versions to history/enchantments.json."""
+    known = json.loads(ENCHANT_BEHAVIOR.read_text(encoding="utf-8")) if ENCHANT_BEHAVIOR.exists() else {}
+    added = False
+    for v in versions:
+        if v in known:
+            continue
+        try:
+            rows = fetch_catalog(v, "enchantments")
+        except Exception as e:  # noqa: BLE001  (old versions may have no enchantment catalog)
+            print(f"  note: no enchantment catalog for {v} ({e})", file=sys.stderr)
+            continue
+        known[v] = {x["id"]: {k: x.get(k) for k in BEHAVIOR_FIELDS} for x in rows if x.get("id")}
+        added = True
+    if added:
+        ordered = dict(sorted(known.items(), key=lambda kv: version_key(kv[0])))
+        ENCHANT_BEHAVIOR.parent.mkdir(parents=True, exist_ok=True)
+        ENCHANT_BEHAVIOR.write_text(json.dumps(ordered, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        known = ordered
+    return known
+
+
+def changed_enchantments(behavior: dict, old: str, new: str) -> set[str] | None:
+    """Enchantments that work differently in `new` than in `old` (None: a version is unknown)."""
+    a, b = behavior.get(old), behavior.get(new)
+    if a is None or b is None:
+        return None
+    return {e for e in a.keys() & b.keys() if _behavior_key(a[e]) != _behavior_key(b[e])}
+
+
+def _behavior_key(x: dict) -> tuple:
+    """Behaviour without wording noise ("Strike, Defend cards" = "Strike or Defend cards")."""
+    def norm(v):
+        if not isinstance(v, str):
+            return v
+        words = re.sub(r"[^a-z0-9\[\]/ ]+", " ", v.lower()).split()
+        return tuple(sorted(w for w in words if w not in ("or", "and", "a", "an", "the")))
+    return tuple(norm(x.get(k)) for k in BEHAVIOR_FIELDS)
 
 
 def card_traits(card: dict) -> dict[str, str]:
@@ -274,28 +332,37 @@ def card_traits(card: dict) -> dict[str, str]:
     }
 
 
-def enchant_guide(tables: list[dict], cards: list[dict]) -> dict:
-    traits = {"CARD." + c["id"]: card_traits(c) for c in cards if c.get("type") in ("Attack", "Skill", "Power")}
+def card_trait_map(cards: list[dict]) -> dict[str, dict[str, str]]:
+    return {"CARD." + c["id"]: card_traits(c) for c in cards if c.get("type") in ("Attack", "Skill", "Power")}
+
+
+def enchant_guide(tables: list[dict], cards: list[dict],
+                  older: list[tuple[dict, dict, set, float]] = ()) -> dict:
+    """older: (enchants, that version's card traits, cards changed since, weight) per history version."""
+    traits = card_trait_map(cards)
     total: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
     for t in tables:
         for k, v in t["enchants"].items():
             for i in range(3):
                 total[k][i] += v[i]
+    sources = [(total, traits, set(), 1.0), *older]
     groups = {}
     for gid, (label, members, trait) in ENCHANT_GROUPS.items():
-        per_card: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
-        for k, v in total.items():
-            ench, _, card = k.partition("|")
-            if ench.removeprefix("ENCHANTMENT.") in members and card in traits:
-                for i in range(3):
-                    per_card[card][i] += v[i]
+        per_card: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])  # cards as they play now
         buckets: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
-        for card, v in per_card.items():
-            for i in range(3):
-                buckets[traits[card][trait]][i] += v[i]
+        for enchants, card_traits_then, changed, weight in sources:
+            for k, v in enchants.items():
+                ench, _, card = k.partition("|")
+                if ench.removeprefix("ENCHANTMENT.") not in members or card not in card_traits_then:
+                    continue
+                for i in range(3):
+                    buckets[card_traits_then[card][trait]][i] += v[i] * weight
+                if card in traits and card not in changed:
+                    for i in range(3):
+                        per_card[card][i] += v[i] * weight
         groups[gid] = {
             "label": label, "enchantments": members, "trait": trait,
-            "all": triples({"all": [sum(v[i] for v in per_card.values()) for i in range(3)]}).get("all", [0, 0, 0]),
+            "all": triples({"all": [sum(v[i] for v in buckets.values()) for i in range(3)]}).get("all", [0, 0, 0]),
             "buckets": triples(buckets),
             "cards": triples({c: v for c, v in per_card.items() if v[0] >= COMMON_ENCHANT_RUNS}),
         }
@@ -319,7 +386,7 @@ class PlayerRun(NamedTuple):
     floors: dict          # item id -> floor it was first added on
     reached: int          # floors the run got through
     bracket: tuple = ("standard", 10)  # (game mode, ascension)
-    pairs_only: bool = False  # lower-Ascension run: used for combos only (PAIR_BRACKETS)
+    pairs_only: bool = False  # lower-Ascension run: used for combos, enchantments and upgrades only (PAIR_BRACKETS)
     events: tuple = ()    # (event option key, floor) for each option picked
     potions: tuple = ()   # (potion id, floor) for each potion taken from a reward or bought
     potion_fights: tuple = ()  # (potion id, encounter id, room type, fight lost) for each potion used
@@ -360,6 +427,12 @@ def walk_points(run: dict, lost_run: bool) -> dict:
                 card = (c.get("card") or {}).get("id")
                 if c.get("enchantment") and card:
                     enchants.append((f"{c['enchantment']}|{card}", floor))
+            # Cards that come enchanted (Silken Tress's Glam rewards, ...) count like enchanting one.
+            for c in ps.get("card_choices") or []:
+                card = c.get("card") or {}
+                ench = (card.get("enchantment") or {}).get("id")
+                if c.get("was_picked") and ench and card.get("id"):
+                    enchants.append((f"{ench}|{card['id']}", floor))
             for c in ps.get("event_choices") or []:
                 key = (c.get("title") or {}).get("key")
                 if key and ".options." in key:
@@ -466,7 +539,7 @@ def read_runs(path: Path, limit: int | None, info: ReadStats):
 # in the cache are read in parallel, one process per file (threads would not help: JSON parsing holds
 # Python's global lock).
 
-PARSE_VERSION = 4  # bump whenever read_runs / walk_points change what they produce
+PARSE_VERSION = 5  # bump whenever read_runs / walk_points change what they produce
 
 
 def _parse_key(path: Path, limit: int | None) -> str:
@@ -579,6 +652,10 @@ class CharacterStats:
         self.enchants: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
         # potion -> [fights used in, fights lost, expected losses for those encounters]
         self.potion_fights: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        # pair -> [weighted runs from older versions where one of them was stronger (nerfed since), that item]
+        self.pre_nerf: dict[tuple[str, str], list] = {}
+        self.additivity = 1.0  # fitted in finish()
+        self.combos_found = 0   # combos passing the tests, before MAX_COMBOS_PER_TABLE
 
     def add_choices(self, r: "PlayerRun", weight: float, reach: "ReachTable", encounter_loss, catalog: "Catalog") -> None:
         events, owner = catalog.events, catalog.owner
@@ -588,13 +665,7 @@ class CharacterStats:
             if key.partition(".")[0] in events:
                 s = self.events[key]
                 s[0] += weight; s[1] += w; s[2] += weight * reach.at(floor)
-        firsts_e: dict[str, int] = {}
-        for key, floor in r.enchants:  # a card enchanted twice the same way counts once per run
-            firsts_e[key] = min(floor, firsts_e.get(key, floor))
-        for key, floor in firsts_e.items():
-            if key.partition("|")[2] in owner:
-                s = self.enchants[key]
-                s[0] += weight; s[1] += w; s[2] += weight * reach.at(floor)
+        self.add_enchants(r, weight, reach, catalog)
         for key, floor in set(r.ancients):
             ancient, _, relic = key.partition("|")
             if ancient in catalog.ancients and relic in owner:
@@ -611,6 +682,17 @@ class CharacterStats:
             if mine(x):
                 s = self.potion_fights[x]
                 s[0] += weight; s[1] += weight if lost else 0.0; s[2] += weight * encounter_loss(encounter, room_type)
+
+    def add_enchants(self, r: "PlayerRun", weight: float, reach: "ReachTable", catalog: "Catalog") -> None:
+        """Cards enchanted (or picked already enchanted), expected at the floor it happened on."""
+        w = weight if r.win else 0.0
+        firsts: dict[str, int] = {}
+        for key, floor in r.enchants:  # a card enchanted twice the same way counts once per run
+            firsts[key] = min(floor, firsts.get(key, floor))
+        for key, floor in firsts.items():
+            if key.partition("|")[2] in catalog.owner:
+                s = self.enchants[key]
+                s[0] += weight; s[1] += w; s[2] += weight * reach.at(floor)
 
     def add_upgrades(self, items: list[str], r: "PlayerRun", weight: float, expected: dict[str, float], reach) -> None:
         """Each card of the final deck, split by whether it ended upgraded."""
@@ -688,11 +770,28 @@ class CharacterStats:
                 else:
                     derived.add(a if na < nb else b)
 
-        partners: dict[str, list[tuple[float, str, float, int]]] = defaultdict(list)
+        # How much two items' lifts add up when held together. Fully (1.0) is what "no interaction"
+        # would mean, but in the data they add up to less: two cards that are weak alone (filler of
+        # weaker runs) are not twice as bad together, two strong ones not twice as good. Taking 1.0
+        # made nearly every pair of weak cards a "combo" and every pair of strong ones a clash (Fool:
+        # 82% of its 203 combos were two weak cards). So the factor is fitted per table over all
+        # pairs (least squares, weighted by runs), and a combo is what is left beyond it.
+        sxy = sxx = 0.0
         for (a, b), (n, w, e) in self.pairs.items():
             if n < MIN_PAIR_RUNS or a in ubiquitous or b in ubiquitous or a in derived or b in derived:
                 continue
-            expect = logit(clamp(e / n)) + lift[a] + lift[b]
+            x = lift[a] + lift[b]
+            y = logit(clamp((w + 0.5) / (n + 1))) - logit(clamp(e / n))
+            sxy += n * x * y
+            sxx += n * x * x
+        self.additivity = min(1.0, max(0.0, sxy / sxx)) if sxx > 0 else 1.0
+
+        partners: dict[str, list[tuple[float, str, float, int]]] = defaultdict(list)
+        found = []
+        for (a, b), (n, w, e) in self.pairs.items():
+            if n < MIN_PAIR_RUNS or a in ubiquitous or b in ubiquitous or a in derived or b in derived:
+                continue
+            expect = logit(clamp(e / n)) + self.additivity * (lift[a] + lift[b])
             p_ab = (w + sigmoid(expect) * SHRINK_PAIR) / (n + SHRINK_PAIR)
             combo = logit(p_ab) - expect
             # standard error of a log-odds estimate from n runs
@@ -700,14 +799,30 @@ class CharacterStats:
             mechanic = (linked or {}).get((min(a, b), max(a, b)))
             if abs(combo) < MIN_COMBO or abs(z) < (MIN_Z_LINKED if mechanic else MIN_Z):
                 continue
+            # Evidence from before one of them was nerfed: the combo is cut by up to NERF_COMBO_CUT,
+            # in proportion to that evidence's share, and marked (the mod says so).
+            nerf = None
+            if (a, b) in self.pre_nerf:
+                share = min(1.0, self.pre_nerf[(a, b)][0] / n)
+                combo *= 1 - NERF_COMBO_CUT * share
+                nerf = self.pre_nerf[(a, b)][1] if share >= NERF_NOTE_SHARE else None
             rank = abs(combo) * math.sqrt(n)  # strong AND well-supported first
-            partners[a].append((rank, b, combo, round(n), mechanic))
-            partners[b].append((rank, a, combo, round(n), mechanic))
+            found.append((a, b, rank, combo, round(n), mechanic, nerf))
+
+        # Characters built around packages (Fool's Melody and arrow cards: weak alone, good together)
+        # pass far more pairs than the others. Keep only the strongest MAX_COMBOS_PER_TABLE, so each
+        # character's tips show its standout combos rather than every pair inside a package.
+        found.sort(key=lambda f: abs(f[3]), reverse=True)
+        self.combos_found = len(found)
+        for a, b, rank, combo, n, mechanic, nerf in found[:MAX_COMBOS_PER_TABLE]:
+            partners[a].append((rank, b, combo, n, mechanic, nerf))
+            partners[b].append((rank, a, combo, n, mechanic, nerf))
 
         pairs_out = {}
         for item, lst in partners.items():
             lst.sort(reverse=True)
-            pairs_out[item] = [[b, round(c, 3), n] + ([m] if m else []) for _, b, c, n, m in lst[:TOP_PARTNERS]]
+            pairs_out[item] = [[b, round(c, 3), n] + ([m] if m or x else []) + ([x] if x else [])
+                               for _, b, c, n, m, x in lst[:TOP_PARTNERS]]
 
         return {
             "runs": round(self.runs, 1),
@@ -715,6 +830,8 @@ class CharacterStats:
             "baseline": round(p0, 4),
             "items": {i: [round(n, 1), round(w, 1), round(e, 1)] for i, (n, w, e) in sorted(self.items.items())},
             "pairs": dict(sorted(pairs_out.items())),
+            "pair_additivity": round(self.additivity, 3),
+            "combos_found": self.combos_found,
             "events": triples(self.events),
             "potions": triples(self.potions),
             "ancients": triples(self.ancients),
@@ -857,6 +974,7 @@ def main() -> int:
 
     stats: dict[tuple[str, str], CharacterStats] = defaultdict(CharacterStats)  # (character, party)
     # Combos come from their own stats: the tier runs plus lower-Ascension runs (PAIR_BRACKETS).
+    # Those runs also add to enchantments and upgrades in `stats` (see the main loop), not to tiers.
     pair_stats: dict[tuple[str, str], CharacterStats] = defaultdict(CharacterStats)
     cross_runs: list[tuple[str, str, bool, float, list[str]]] = []
     source_info = []
@@ -916,6 +1034,10 @@ def main() -> int:
         expected = {i: rt.at(r.floors.get(i, 1)) for i in mine}
         pair_stats[key].add(mine, r.win, w, expected)
         if r.pairs_only:
+            # Lower Ascensions also count (at their PAIR_BRACKETS weight, against their own reach
+            # table) where per-card data is thin: enchantments and upgrades. Not for tiers.
+            stats[key].add_upgrades(mine, r, w, expected, rt)
+            stats[key].add_enchants(r, w, rt, catalog)
             continue
         stats[key].add(mine, r.win, w, expected, pairs=False)
         stats[key].add_act1(mine, r, w, expected)
@@ -953,11 +1075,87 @@ def main() -> int:
             s[1] += weight * r.weight if r.win else 0.0
             s[2] += weight * r.weight * rt.at(r.floors.get(i, 1))
 
+    # Older versions this build doesn't read itself (build_older_history.py), newest first.
+    read_now = {v for v, _, _ in sources}
+    older_files = []
+    for p in OLDER_HISTORY.glob("*.json.gz"):
+        with gzip.open(p, "rt", encoding="utf-8") as f:
+            h = json.load(f)
+        if h.get("format") != 2:
+            print(f"  note: {p.name} is not compact; run build_older_history.py --compact", file=sys.stderr)
+            continue
+        if version != "local" and h["version"] not in read_now and h.get("catalog") and version_key(h["version"]) < version_key(version):
+            older_files.append(h)
+    older_files.sort(key=lambda h: version_key(h["version"]), reverse=True)
+    behavior = enchantment_behavior(sorted({build_catalog, *(h["catalog"] for h in older_files)}, key=version_key))
+    # Each older version counts at most as much as the current data (per table for combos, overall for
+    # enchantments: a huge old version can't dominate), and then its decay weight on top, so all of
+    # them together stay below the current data.
+    decay_w, w = [], VERSION_WEIGHTS[-1]
+    for _ in older_files:
+        w *= OLDER_DECAY
+        decay_w.append(w)
+    cur_enchant_runs = sum(v[0] for st in stats.values() for v in st.enchants.values())
+    cur_runs = {k: st.runs for k, st in pair_stats.items()}
+    older_enchants = []
+    for h, older_w in zip(older_files, decay_w):
+        kinds = build_history.classify_changes(h["catalog"], build_catalog, history) if h["catalog"] != build_catalog else {}
+        dropped = {i for i, c in kinds.items() if c["kind"] not in ("buff", "nerf")}  # reworks, behaviour changes
+        nerfed = {i for i, c in kinds.items() if c["kind"] == "nerf"}
+        reworked = changed_enchantments(behavior, h["catalog"], build_catalog)
+        if reworked is None:
+            print(f"  {h['version']}: skipped (no enchantment catalog to compare)")
+            continue
+        enchants = {k: v for k, v in h["enchants"].items()
+                    if k.partition("|")[0].removeprefix("ENCHANTMENT.") not in reworked}
+        old_e = sum(v[0] for v in enchants.values())
+        e_scale = min(1.0, cur_enchant_runs / old_e) if old_e else 0.0
+        older_enchants.append((enchants, card_trait_map(fetch_catalog(h["catalog"], "cards")), dropped, older_w * e_scale))
+        n_pairs = n_nerf = 0
+        scales = []
+        for key, t in h["tables"].items():  # compact format (build_older_history.compact)
+            char, _, party = key.partition("|")
+            if char not in official or t["runs"] <= 0:
+                continue
+            ps = pair_stats[(char, party)]
+            cap = min(1.0, cur_runs.get((char, party), 0.0) / t["runs"])  # at most as many runs as the current data
+            tw = older_w * cap
+            scales.append(cap)
+            if tw <= 0:
+                continue
+            ps.runs += t["runs"] * tw
+            ps.wins += t["wins"] * tw
+            ids = t["ids"]
+            ok = [i not in dropped and i in owner for i in ids]
+            for i, v, keep in zip(ids, t["items"], ok):
+                if not keep:
+                    continue
+                s_ = ps.items[i]
+                for k in range(3):
+                    s_[k] += v[k] * tw
+            for ia, ib, *v in t["pairs"]:
+                if not (ok[ia] and ok[ib]) or v[0] * tw < 1.0:  # can't matter at this weight
+                    continue
+                a, b = ids[ia], ids[ib]
+                s_ = ps.pairs[(a, b)]
+                for k in range(3):
+                    s_[k] += v[k] * tw
+                n_pairs += 1
+                if a in nerfed or b in nerfed:
+                    pn = ps.pre_nerf.setdefault((a, b), [0.0, a if a in nerfed else b])
+                    pn[0] += v[0] * tw
+                    n_nerf += 1
+        print(f"  {h['version']} x{older_w:.3f}, capped to x{min(scales, default=0) * older_w:.3f}-x{max(scales, default=0) * older_w:.3f}: "
+              f"{n_pairs:,} pairs used ({n_nerf:,} with a since-nerfed item), {len(dropped)} reworked cards/relics left out"
+              + (f", enchantments {', '.join(sorted(reworked))}" if reworked else ""))
+
     characters = {}
     for (char, party), s in sorted(stats.items()):
         table = characters.setdefault(char, {})[party] = s.finish(no_pair)
         if (char, party) in pair_stats:
-            table["pairs"] = pair_stats[(char, party)].finish(no_pair, linked)["pairs"]
+            pf = pair_stats[(char, party)].finish(no_pair, linked)
+            table["pairs"], table["pair_additivity"] = pf["pairs"], pf["pair_additivity"]
+            table["combos_found"] = pf["combos_found"]
         prev = previous.get((char, party), {})
         table["previous_items"] = {i: [round(n, 1), round(w, 1), round(e, 1)] for i, (n, w, e) in sorted(prev.items()) if n > 0}
         print(f"  {char:12} {party:5}: {table['runs']:7,.0f} runs, baseline {table['baseline']:.1%}, "
@@ -965,7 +1163,7 @@ def main() -> int:
               f"{len(table['potions'])} potions")
 
     guide = enchant_guide([t for parties in characters.values() for t in parties.values()],
-                          fetch_catalog(build_catalog, "cards"))
+                          fetch_catalog(build_catalog, "cards"), older_enchants)
 
     # Compact cross-character runs: item ids -> indexes into one shared list.
     index: dict[str, int] = {}

@@ -1,0 +1,1562 @@
+{
+ "v0.107.1": {
+  "ADROIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Gain [blue]X[/blue] [gold]Block[/gold].",
+   "extra_card_text": "Gain X [gold]Block[/gold].",
+   "is_stackable": false
+  },
+  "CLONE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card can be duplicated at [gold]Rest Sites[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "CORRUPTED": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Deal [blue]50%[/blue] more damage, but lose [blue]2[/blue] HP.",
+   "extra_card_text": "Lose 2 HP.",
+   "is_stackable": false
+  },
+  "GLAM": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card has [gold]Replay[/gold] once per combat.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "GOOPY": {
+   "applicable_to": "Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Exhaust[/gold]. When played, permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "extra_card_text": "Permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "is_stackable": false
+  },
+  "IMBUED": {
+   "applicable_to": null,
+   "card_type": "Skill",
+   "description": "This card is played automatically at the start of each combat.",
+   "extra_card_text": "Imbued.",
+   "is_stackable": false
+  },
+  "INKY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card deals [blue]1[/blue] additional damage and applies [blue]1[/blue] [gold]Weak[/gold].",
+   "extra_card_text": "Apply [blue]1[/blue] [gold]Weak[/gold].",
+   "is_stackable": false
+  },
+  "INSTINCT": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "This card's attack damage is doubled.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "MOMENTUM": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increase this card's attack damage by [blue]X[/blue] this combat when played.",
+   "extra_card_text": "Increase this card's damage by X this combat.",
+   "is_stackable": false
+  },
+  "NIMBLE": {
+   "applicable_to": "cards that gain Block",
+   "card_type": null,
+   "description": "Increases [gold]Block[/gold] gained from this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "PERFECT_FIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Whenever this would be shuffled into your [gold]Draw Pile[/gold], place it on the top instead.",
+   "extra_card_text": "Perfect Fit.",
+   "is_stackable": false
+  },
+  "ROYALLY_APPROVED": {
+   "applicable_to": null,
+   "card_type": "Attack, Skill",
+   "description": "This card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SHARP": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increases damage on this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLITHER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "When you draw this card, randomize its cost from [blue]0[/blue] to [blue]3[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLUMBERING_ESSENCE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "If this card is in your hand at the end of turn, reduce its cost by [blue]1[/blue] until it is played.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOULS_POWER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card loses [gold]Exhaust[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOWN": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card each combat, gain [energy:X].",
+   "extra_card_text": "Gain [energy:X].",
+   "is_stackable": false
+  },
+  "SPIRAL": {
+   "applicable_to": "Basic Strike, Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Replay[/gold] [blue]1[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "STEADY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card gains [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SWIFT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card, draw [blue]X[/blue] cards.",
+   "extra_card_text": "Draw X cards the first time this is played.",
+   "is_stackable": false
+  },
+  "TEZCATARAS_EMBER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Costs [blue]0[/blue], deals [blue]3[/blue] additional damage, and gains [gold]Eternal[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "VIGOROUS": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "The first time this card is played, it deals [blue]X[/blue] additional damage.",
+   "extra_card_text": null,
+   "is_stackable": false
+  }
+ },
+ "v0.108.0": {
+  "ADROIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Gain [blue]X[/blue] [gold]Block[/gold].",
+   "extra_card_text": "Gain X [gold]Block[/gold].",
+   "is_stackable": false
+  },
+  "CLONE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card can be duplicated at [gold]Rest Sites[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "CORRUPTED": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Deal [blue]50%[/blue] more damage, but lose [blue]2[/blue] HP.",
+   "extra_card_text": "Lose 2 HP.",
+   "is_stackable": false
+  },
+  "GLAM": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card has [gold]Replay[/gold] once per combat.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "GOOPY": {
+   "applicable_to": "Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Exhaust[/gold]. When played, permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "extra_card_text": "Permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "is_stackable": false
+  },
+  "IMBUED": {
+   "applicable_to": null,
+   "card_type": "Skill",
+   "description": "This card is played automatically at the start of each combat.",
+   "extra_card_text": "Imbued.",
+   "is_stackable": false
+  },
+  "INKY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card deals [blue]1[/blue] additional damage and applies [blue]1[/blue] [gold]Weak[/gold].",
+   "extra_card_text": "Apply [blue]1[/blue] [gold]Weak[/gold].",
+   "is_stackable": false
+  },
+  "INSTINCT": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "This card's attack damage is doubled.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "MOMENTUM": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increase this card's attack damage by [blue]X[/blue] this combat when played.",
+   "extra_card_text": "Increase this card's damage by X this combat.",
+   "is_stackable": false
+  },
+  "NIMBLE": {
+   "applicable_to": "cards that gain Block",
+   "card_type": null,
+   "description": "Increases [gold]Block[/gold] gained from this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "PERFECT_FIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Whenever this would be shuffled into your [gold]Draw Pile[/gold], place it on the top instead.",
+   "extra_card_text": "Perfect Fit.",
+   "is_stackable": false
+  },
+  "ROYALLY_APPROVED": {
+   "applicable_to": null,
+   "card_type": "Attack, Skill",
+   "description": "This card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SHARP": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increases damage on this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLITHER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "When you draw this card, randomize its cost from [blue]0[/blue] to [blue]3[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLUMBERING_ESSENCE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "If this card is in your hand at the end of turn, reduce its cost by [blue]1[/blue] until it is played.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOULS_POWER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card loses [gold]Exhaust[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOWN": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card each combat, gain [energy:X].",
+   "extra_card_text": "Gain [energy:X].",
+   "is_stackable": false
+  },
+  "SPIRAL": {
+   "applicable_to": "Basic Strike or Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Replay[/gold] [blue]1[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "STEADY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card gains [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SWIFT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card, draw [blue]X[/blue] cards.",
+   "extra_card_text": "Draw X cards the first time this is played.",
+   "is_stackable": false
+  },
+  "TEZCATARAS_EMBER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Costs [blue]0[/blue], deals [blue]3[/blue] additional damage, and gains [gold]Eternal[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "VIGOROUS": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "The first time this card is played, it deals [blue]X[/blue] additional damage.",
+   "extra_card_text": null,
+   "is_stackable": false
+  }
+ },
+ "v0.109.0": {
+  "ADROIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Gain [blue]X[/blue] [gold]Block[/gold].",
+   "extra_card_text": "Gain X [gold]Block[/gold].",
+   "is_stackable": false
+  },
+  "CLONE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card can be duplicated at [gold]Rest Sites[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "CORRUPTED": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Deal [blue]50%[/blue] more damage, but lose [blue]2[/blue] HP.",
+   "extra_card_text": "Lose 2 HP.",
+   "is_stackable": false
+  },
+  "GLAM": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card has [gold]Replay[/gold] once per combat.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "GOOPY": {
+   "applicable_to": "Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Exhaust[/gold]. When played, permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "extra_card_text": "Permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "is_stackable": false
+  },
+  "IMBUED": {
+   "applicable_to": null,
+   "card_type": "Skill",
+   "description": "This card is played automatically at the start of each combat.",
+   "extra_card_text": "Imbued.",
+   "is_stackable": false
+  },
+  "INKY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card deals [blue]1[/blue] additional damage and applies [blue]1[/blue] [gold]Weak[/gold].",
+   "extra_card_text": "Apply [blue]1[/blue] [gold]Weak[/gold].",
+   "is_stackable": false
+  },
+  "INSTINCT": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "This card's attack damage is doubled.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "MOMENTUM": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increase this card's attack damage by [blue]X[/blue] this combat when played.",
+   "extra_card_text": "Increase this card's damage by X this combat.",
+   "is_stackable": false
+  },
+  "NIMBLE": {
+   "applicable_to": "cards that gain Block",
+   "card_type": null,
+   "description": "Increases [gold]Block[/gold] gained from this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "PERFECT_FIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Whenever this would be shuffled into your [gold]Draw Pile[/gold], place it on the top instead.",
+   "extra_card_text": "Perfect Fit.",
+   "is_stackable": false
+  },
+  "ROYALLY_APPROVED": {
+   "applicable_to": null,
+   "card_type": "Attack, Skill",
+   "description": "This card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SHARP": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increases damage on this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLITHER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "When you draw this card, randomize its cost from [blue]0[/blue] to [blue]3[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLUMBERING_ESSENCE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "If this card is in your hand at the end of turn, reduce its cost by [blue]1[/blue] until it is played.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOULS_POWER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card loses [gold]Exhaust[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOWN": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card each combat, gain [energy:X].",
+   "extra_card_text": "Gain [energy:X].",
+   "is_stackable": false
+  },
+  "SPIRAL": {
+   "applicable_to": "Basic Strike or Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Replay[/gold] [blue]1[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "STEADY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card gains [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SWIFT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card, draw [blue]X[/blue] cards.",
+   "extra_card_text": "Draw X cards the first time this is played.",
+   "is_stackable": false
+  },
+  "TEZCATARAS_EMBER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Costs [blue]0[/blue], deals [blue]3[/blue] additional damage, and gains [gold]Eternal[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "VIGOROUS": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "The first time this card is played, it deals [blue]X[/blue] additional damage.",
+   "extra_card_text": null,
+   "is_stackable": false
+  }
+ },
+ "v0.109.1": {
+  "ADROIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Gain [blue]X[/blue] [gold]Block[/gold].",
+   "extra_card_text": "Gain X [gold]Block[/gold].",
+   "is_stackable": false
+  },
+  "CLONE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card can be duplicated at [gold]Rest Sites[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "CORRUPTED": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Deal [blue]50%[/blue] more damage, but lose [blue]2[/blue] HP.",
+   "extra_card_text": "Lose 2 HP.",
+   "is_stackable": false
+  },
+  "GLAM": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card has [gold]Replay[/gold] once per combat.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "GOOPY": {
+   "applicable_to": "Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Exhaust[/gold]. When played, permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "extra_card_text": "Permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "is_stackable": false
+  },
+  "IMBUED": {
+   "applicable_to": null,
+   "card_type": "Skill",
+   "description": "This card is played automatically at the start of each combat.",
+   "extra_card_text": "Imbued.",
+   "is_stackable": false
+  },
+  "INKY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card deals [blue]1[/blue] additional damage and applies [blue]1[/blue] [gold]Weak[/gold].",
+   "extra_card_text": "Apply [blue]1[/blue] [gold]Weak[/gold].",
+   "is_stackable": false
+  },
+  "INSTINCT": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "This card's attack damage is doubled.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "MOMENTUM": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increase this card's attack damage by [blue]X[/blue] this combat when played.",
+   "extra_card_text": "Increase this card's damage by X this combat.",
+   "is_stackable": false
+  },
+  "NIMBLE": {
+   "applicable_to": "cards that gain Block",
+   "card_type": null,
+   "description": "Increases [gold]Block[/gold] gained from this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "PERFECT_FIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Whenever this would be shuffled into your [gold]Draw Pile[/gold], place it on the top instead.",
+   "extra_card_text": "Perfect Fit.",
+   "is_stackable": false
+  },
+  "ROYALLY_APPROVED": {
+   "applicable_to": null,
+   "card_type": "Attack, Skill",
+   "description": "This card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SHARP": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increases damage on this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLITHER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "When you draw this card, randomize its cost from [blue]0[/blue] to [blue]3[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLUMBERING_ESSENCE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "If this card is in your hand at the end of turn, reduce its cost by [blue]1[/blue] until it is played.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOULS_POWER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card loses [gold]Exhaust[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOWN": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card each combat, gain [energy:X].",
+   "extra_card_text": "Gain [energy:X].",
+   "is_stackable": false
+  },
+  "SPIRAL": {
+   "applicable_to": "Basic Strike or Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Replay[/gold] [blue]1[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "STEADY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card gains [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SWIFT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card, draw [blue]X[/blue] cards.",
+   "extra_card_text": "Draw X cards the first time this is played.",
+   "is_stackable": false
+  },
+  "TEZCATARAS_EMBER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Costs [blue]0[/blue], deals [blue]3[/blue] additional damage, and gains [gold]Eternal[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "VIGOROUS": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "The first time this card is played, it deals [blue]X[/blue] additional damage.",
+   "extra_card_text": null,
+   "is_stackable": false
+  }
+ },
+ "v0.110.0": {
+  "ADROIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Gain [blue]X[/blue] [gold]Block[/gold].",
+   "extra_card_text": "Gain X [gold]Block[/gold].",
+   "is_stackable": false
+  },
+  "CLONE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card can be duplicated at [gold]Rest Sites[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "CORRUPTED": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Deal [blue]50%[/blue] more damage, but lose [blue]2[/blue] HP.",
+   "extra_card_text": "Lose 2 HP.",
+   "is_stackable": false
+  },
+  "GLAM": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card has [gold]Replay[/gold] once per combat.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "GOOPY": {
+   "applicable_to": "Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Exhaust[/gold]. When played, permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "extra_card_text": "Permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "is_stackable": false
+  },
+  "IMBUED": {
+   "applicable_to": null,
+   "card_type": "Skill",
+   "description": "This card is played automatically at the start of each combat.",
+   "extra_card_text": "Imbued.",
+   "is_stackable": false
+  },
+  "INKY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card deals [blue]1[/blue] additional damage and applies [blue]1[/blue] [gold]Weak[/gold].",
+   "extra_card_text": "Apply [blue]1[/blue] [gold]Weak[/gold].",
+   "is_stackable": false
+  },
+  "INSTINCT": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "This card's attack damage is doubled.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "MOMENTUM": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increase this card's attack damage by [blue]X[/blue] this combat when played.",
+   "extra_card_text": "Increase this card's damage by X this combat.",
+   "is_stackable": false
+  },
+  "NIMBLE": {
+   "applicable_to": "cards that gain Block",
+   "card_type": null,
+   "description": "Increases [gold]Block[/gold] gained from this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "PERFECT_FIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Whenever this would be shuffled into your [gold]Draw Pile[/gold], place it on the top instead.",
+   "extra_card_text": "Perfect Fit.",
+   "is_stackable": false
+  },
+  "ROYALLY_APPROVED": {
+   "applicable_to": null,
+   "card_type": "Attack, Skill",
+   "description": "This card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SHARP": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increases damage on this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLITHER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "When you draw this card, randomize its cost from [blue]0[/blue] to [blue]3[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLUMBERING_ESSENCE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "If this card is in your hand at the end of turn, reduce its cost by [blue]1[/blue] until it is played.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOULS_POWER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card loses [gold]Exhaust[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOWN": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card each combat, gain [energy:X].",
+   "extra_card_text": "Gain [energy:X].",
+   "is_stackable": false
+  },
+  "SPIRAL": {
+   "applicable_to": "Basic Strike or Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Replay[/gold] [blue]1[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "STEADY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card gains [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SWIFT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card, draw [blue]X[/blue] cards.",
+   "extra_card_text": "Draw X cards the first time this is played.",
+   "is_stackable": false
+  },
+  "TEZCATARAS_EMBER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Costs [blue]0[/blue], deals [blue]3[/blue] additional damage, and gains [gold]Eternal[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "VIGOROUS": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "The first time this card is played, it deals [blue]X[/blue] additional damage.",
+   "extra_card_text": null,
+   "is_stackable": false
+  }
+ },
+ "v0.111.0": {
+  "ADROIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Gain [blue]X[/blue] [gold]Block[/gold].",
+   "extra_card_text": "Gain X [gold]Block[/gold].",
+   "is_stackable": false
+  },
+  "CLONE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card can be duplicated at [gold]Rest Sites[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "CORRUPTED": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Deal [blue]50%[/blue] more damage, but lose [blue]2[/blue] HP.",
+   "extra_card_text": "Lose 2 HP.",
+   "is_stackable": false
+  },
+  "GLAM": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card has [gold]Replay[/gold] once per combat.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "GOOPY": {
+   "applicable_to": "Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Exhaust[/gold]. When played, permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "extra_card_text": "Permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "is_stackable": false
+  },
+  "IMBUED": {
+   "applicable_to": null,
+   "card_type": "Skill",
+   "description": "This card is played automatically at the start of each combat.",
+   "extra_card_text": "Imbued.",
+   "is_stackable": false
+  },
+  "INKY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card applies [blue]1[/blue] [gold]Weak[/gold].",
+   "extra_card_text": "Apply [blue]1[/blue] [gold]Weak[/gold].",
+   "is_stackable": false
+  },
+  "INSTINCT": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "This card's attack damage is doubled.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "MOMENTUM": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increase this card's attack damage by [blue]X[/blue] this combat when played.",
+   "extra_card_text": "Increase this card's damage by X this combat.",
+   "is_stackable": false
+  },
+  "NIMBLE": {
+   "applicable_to": "cards that gain Block",
+   "card_type": null,
+   "description": "Increases [gold]Block[/gold] gained from this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "PERFECT_FIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Whenever this would be shuffled into your [gold]Draw Pile[/gold], place it on the top instead.",
+   "extra_card_text": "Perfect Fit.",
+   "is_stackable": false
+  },
+  "ROYALLY_APPROVED": {
+   "applicable_to": null,
+   "card_type": "Attack, Skill",
+   "description": "This card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SHARP": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increases damage on this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLITHER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "When you draw this card, randomize its cost from [blue]0[/blue] to [blue]3[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLUMBERING_ESSENCE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "If this card is in your hand at the end of turn, reduce its cost by [blue]1[/blue] until it is played.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOULS_POWER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card loses [gold]Exhaust[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOWN": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card each combat, gain [energy:X].",
+   "extra_card_text": "Gain [energy:X].",
+   "is_stackable": false
+  },
+  "SPIRAL": {
+   "applicable_to": "Basic Strike or Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Replay[/gold] [blue]1[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "STEADY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card gains [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SWIFT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card, draw [blue]X[/blue] cards.",
+   "extra_card_text": "Draw X cards the first time this is played.",
+   "is_stackable": false
+  },
+  "TEZCATARAS_EMBER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Costs [blue]0[/blue], deals [blue]3[/blue] additional damage, and gains [gold]Eternal[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "VIGOROUS": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "The first time this card is played, it deals [blue]X[/blue] additional damage.",
+   "extra_card_text": null,
+   "is_stackable": false
+  }
+ },
+ "v0.113.0": {
+  "ADROIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Gain [blue]X[/blue] [gold]Block[/gold].",
+   "extra_card_text": "Gain X [gold]Block[/gold].",
+   "is_stackable": false
+  },
+  "CLONE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card can be duplicated at [gold]Rest Sites[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "CORRUPTED": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Deal [blue]50%[/blue] more damage, but lose [blue]2[/blue] HP.",
+   "extra_card_text": "Lose 2 HP.",
+   "is_stackable": false
+  },
+  "GLAM": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card has [gold]Replay[/gold] once per combat.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "GOOPY": {
+   "applicable_to": "Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Exhaust[/gold]. When played, permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "extra_card_text": "Permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "is_stackable": false
+  },
+  "IMBUED": {
+   "applicable_to": null,
+   "card_type": "Skill",
+   "description": "This card is played automatically at the start of each combat.",
+   "extra_card_text": "Imbued.",
+   "is_stackable": false
+  },
+  "INKY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card applies [blue]1[/blue] [gold]Weak[/gold].",
+   "extra_card_text": "Apply [blue]1[/blue] [gold]Weak[/gold].",
+   "is_stackable": false
+  },
+  "INSTINCT": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "This card's attack damage is doubled.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "MOMENTUM": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increase this card's attack damage by [blue]X[/blue] this combat when played.",
+   "extra_card_text": "Increase this card's damage by X this combat.",
+   "is_stackable": false
+  },
+  "NIMBLE": {
+   "applicable_to": "cards that gain Block",
+   "card_type": null,
+   "description": "Increases [gold]Block[/gold] gained from this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "PERFECT_FIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Whenever this would be shuffled into your [gold]Draw Pile[/gold], place it on the top instead.",
+   "extra_card_text": "Perfect Fit.",
+   "is_stackable": false
+  },
+  "ROYALLY_APPROVED": {
+   "applicable_to": null,
+   "card_type": "Attack, Skill",
+   "description": "This card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SHARP": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increases damage on this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLITHER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "When you draw this card, randomize its cost from [blue]0[/blue] to [blue]3[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLUMBERING_ESSENCE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "If this card is in your hand at the end of turn, reduce its cost by [blue]1[/blue] until it is played.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOULS_POWER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card loses [gold]Exhaust[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOWN": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card each combat, gain [energy:X].",
+   "extra_card_text": "Gain [energy:X].",
+   "is_stackable": false
+  },
+  "SPIRAL": {
+   "applicable_to": "Basic Strike or Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Replay[/gold] [blue]1[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "STEADY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card gains [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SWIFT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card, draw [blue]X[/blue] cards.",
+   "extra_card_text": "Draw X cards the first time this is played.",
+   "is_stackable": false
+  },
+  "TEZCATARAS_EMBER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Costs [blue]0[/blue], deals [blue]3[/blue] additional damage, and gains [gold]Eternal[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "VIGOROUS": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "The first time this card is played, it deals [blue]X[/blue] additional damage.",
+   "extra_card_text": null,
+   "is_stackable": false
+  }
+ },
+ "v0.113.1": {
+  "ADROIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Gain [blue]X[/blue] [gold]Block[/gold].",
+   "extra_card_text": "Gain X [gold]Block[/gold].",
+   "is_stackable": false
+  },
+  "CLONE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card can be duplicated at [gold]Rest Sites[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "CORRUPTED": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Deal [blue]50%[/blue] more damage, but lose [blue]2[/blue] HP.",
+   "extra_card_text": "Lose 2 HP.",
+   "is_stackable": false
+  },
+  "GLAM": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card has [gold]Replay[/gold] once per combat.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "GOOPY": {
+   "applicable_to": "Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Exhaust[/gold]. When played, permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "extra_card_text": "Permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "is_stackable": false
+  },
+  "IMBUED": {
+   "applicable_to": null,
+   "card_type": "Skill",
+   "description": "This card is played automatically at the start of each combat.",
+   "extra_card_text": "Imbued.",
+   "is_stackable": false
+  },
+  "INKY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card applies [blue]1[/blue] [gold]Weak[/gold].",
+   "extra_card_text": "Apply [blue]1[/blue] [gold]Weak[/gold].",
+   "is_stackable": false
+  },
+  "INSTINCT": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "This card's attack damage is doubled.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "MOMENTUM": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increase this card's attack damage by [blue]X[/blue] this combat when played.",
+   "extra_card_text": "Increase this card's damage by X this combat.",
+   "is_stackable": false
+  },
+  "NIMBLE": {
+   "applicable_to": "cards that gain Block",
+   "card_type": null,
+   "description": "Increases [gold]Block[/gold] gained from this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "PERFECT_FIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Whenever this would be shuffled into your [gold]Draw Pile[/gold], place it on the top instead.",
+   "extra_card_text": "Perfect Fit.",
+   "is_stackable": false
+  },
+  "ROYALLY_APPROVED": {
+   "applicable_to": null,
+   "card_type": "Attack, Skill",
+   "description": "This card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SHARP": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increases damage on this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLITHER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "When you draw this card, randomize its cost from [blue]0[/blue] to [blue]3[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLUMBERING_ESSENCE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "If this card is in your hand at the end of turn, reduce its cost by [blue]1[/blue] until it is played.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOULS_POWER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card loses [gold]Exhaust[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOWN": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card each combat, gain [energy:X].",
+   "extra_card_text": "Gain [energy:X].",
+   "is_stackable": false
+  },
+  "SPIRAL": {
+   "applicable_to": "Basic Strike or Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Replay[/gold] [blue]1[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "STEADY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card gains [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SWIFT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card, draw [blue]X[/blue] cards.",
+   "extra_card_text": "Draw X cards the first time this is played.",
+   "is_stackable": false
+  },
+  "TEZCATARAS_EMBER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Costs [blue]0[/blue], deals [blue]3[/blue] additional damage, and gains [gold]Eternal[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "VIGOROUS": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "The first time this card is played, it deals [blue]X[/blue] additional damage.",
+   "extra_card_text": null,
+   "is_stackable": false
+  }
+ },
+ "v0.114.0": {
+  "ADROIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Gain [blue]X[/blue] [gold]Block[/gold].",
+   "extra_card_text": "Gain X [gold]Block[/gold].",
+   "is_stackable": false
+  },
+  "CLONE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card can be duplicated at [gold]Rest Sites[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "CORRUPTED": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Deal [blue]50%[/blue] more damage, but lose [blue]2[/blue] HP.",
+   "extra_card_text": "Lose 2 HP.",
+   "is_stackable": false
+  },
+  "GLAM": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card has [gold]Replay[/gold] once per combat.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "GOOPY": {
+   "applicable_to": "Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Exhaust[/gold]. When played, permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "extra_card_text": "Permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "is_stackable": false
+  },
+  "IMBUED": {
+   "applicable_to": null,
+   "card_type": "Skill",
+   "description": "This card is played automatically at the start of each combat.",
+   "extra_card_text": "Imbued.",
+   "is_stackable": false
+  },
+  "INKY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card applies [blue]1[/blue] [gold]Weak[/gold].",
+   "extra_card_text": "Apply [blue]1[/blue] [gold]Weak[/gold].",
+   "is_stackable": false
+  },
+  "INSTINCT": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "This card's attack damage is doubled.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "MOMENTUM": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increase this card's attack damage by [blue]X[/blue] this combat when played.",
+   "extra_card_text": "Increase this card's damage by X this combat.",
+   "is_stackable": false
+  },
+  "NIMBLE": {
+   "applicable_to": "cards that gain Block",
+   "card_type": null,
+   "description": "Increases [gold]Block[/gold] gained from this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "PERFECT_FIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Whenever this would be shuffled into your [gold]Draw Pile[/gold], place it on the top instead.",
+   "extra_card_text": "Perfect Fit.",
+   "is_stackable": false
+  },
+  "ROYALLY_APPROVED": {
+   "applicable_to": null,
+   "card_type": "Attack, Skill",
+   "description": "This card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SHARP": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increases damage on this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLITHER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "When you draw this card, randomize its cost from [blue]0[/blue] to [blue]3[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLUMBERING_ESSENCE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "If this card is in your hand at the end of turn, reduce its cost by [blue]1[/blue] until it is played.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOULS_POWER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card loses [gold]Exhaust[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOWN": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card each combat, gain [energy:X].",
+   "extra_card_text": "Gain [energy:X].",
+   "is_stackable": false
+  },
+  "SPIRAL": {
+   "applicable_to": "Basic Strike or Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Replay[/gold] [blue]1[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "STEADY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card gains [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SWIFT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card, draw [blue]X[/blue] cards.",
+   "extra_card_text": "Draw X cards the first time this is played.",
+   "is_stackable": false
+  },
+  "TEZCATARAS_EMBER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Costs [blue]0[/blue], deals [blue]3[/blue] additional damage, and gains [gold]Eternal[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "VIGOROUS": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "The first time this card is played, it deals [blue]X[/blue] additional damage.",
+   "extra_card_text": null,
+   "is_stackable": false
+  }
+ },
+ "v0.115.0": {
+  "ADROIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Gain [blue]X[/blue] [gold]Block[/gold].",
+   "extra_card_text": "Gain X [gold]Block[/gold].",
+   "is_stackable": false
+  },
+  "CLONE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card can be duplicated at [gold]Rest Sites[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "CORRUPTED": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Deal [blue]50%[/blue] more damage, but lose [blue]2[/blue] HP.",
+   "extra_card_text": "Lose 2 HP.",
+   "is_stackable": false
+  },
+  "GLAM": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card has [gold]Replay[/gold] once per combat.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "GOOPY": {
+   "applicable_to": "Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Exhaust[/gold]. When played, permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "extra_card_text": "Permanently increase this card's [gold]Block[/gold] by [blue]1[/blue].",
+   "is_stackable": false
+  },
+  "IMBUED": {
+   "applicable_to": null,
+   "card_type": "Skill",
+   "description": "This card is played automatically at the start of each combat.",
+   "extra_card_text": "Imbued.",
+   "is_stackable": false
+  },
+  "INKY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card applies [blue]1[/blue] [gold]Weak[/gold].",
+   "extra_card_text": "Apply [blue]1[/blue] [gold]Weak[/gold].",
+   "is_stackable": false
+  },
+  "INSTINCT": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "This card's attack damage is doubled.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "MOMENTUM": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increase this card's attack damage by [blue]X[/blue] this combat when played.",
+   "extra_card_text": "Increase this card's damage by X this combat.",
+   "is_stackable": false
+  },
+  "NIMBLE": {
+   "applicable_to": "cards that gain Block",
+   "card_type": null,
+   "description": "Increases [gold]Block[/gold] gained from this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "PERFECT_FIT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Whenever this would be shuffled into your [gold]Draw Pile[/gold], place it on the top instead.",
+   "extra_card_text": "Perfect Fit.",
+   "is_stackable": false
+  },
+  "ROYALLY_APPROVED": {
+   "applicable_to": null,
+   "card_type": "Attack, Skill",
+   "description": "This card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SHARP": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "Increases damage on this card by [blue]X[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLITHER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "When you draw this card, randomize its cost from [blue]0[/blue] to [blue]3[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SLUMBERING_ESSENCE": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "If this card is in your hand at the end of turn, reduce its cost by [blue]1[/blue] until it is played.",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOULS_POWER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card loses [gold]Exhaust[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SOWN": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card each combat, gain [energy:X].",
+   "extra_card_text": "Gain [energy:X].",
+   "is_stackable": false
+  },
+  "SPIRAL": {
+   "applicable_to": "Basic Strike or Defend cards",
+   "card_type": null,
+   "description": "This card gains [gold]Replay[/gold] [blue]1[/blue].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "STEADY": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "This card gains [gold]Retain[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "SWIFT": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "The first time you play this card, draw [blue]X[/blue] cards.",
+   "extra_card_text": "Draw X cards the first time this is played.",
+   "is_stackable": false
+  },
+  "TEZCATARAS_EMBER": {
+   "applicable_to": null,
+   "card_type": null,
+   "description": "Costs [blue]0[/blue], deals [blue]3[/blue] additional damage, and gains [gold]Eternal[/gold].",
+   "extra_card_text": null,
+   "is_stackable": false
+  },
+  "VIGOROUS": {
+   "applicable_to": null,
+   "card_type": "Attack",
+   "description": "The first time this card is played, it deals [blue]X[/blue] additional damage.",
+   "extra_card_text": null,
+   "is_stackable": false
+  }
+ }
+}

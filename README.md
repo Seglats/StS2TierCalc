@@ -114,9 +114,39 @@ so it needs only `MIN_Z_LINKED` = 1.5 standard errors instead of 2.5. The combo'
 only from the win rates. Such pairs carry the mechanic as a 4th field (`["CARD.X", combo, runs, "Exhaust"]`),
 which the hover tips show. About two thirds of the kept pairs are linked.
 
-**Lower Ascensions for combos.** Combos also use standard-mode A0–A7 runs at half weight
-(`PAIR_BRACKETS`), which roughly doubles the pair data; they are compared with runs of their own
-Ascension (their own `ReachTable`). Tiers still use only A8–A10.
+**Lower Ascensions for combos, enchantments and upgrades.** These also use standard-mode A0–A7
+runs at half weight (`PAIR_BRACKETS`), which roughly doubles their data; they are compared with runs
+of their own Ascension (their own `ReachTable`). Tiers, events and potions still use only A8–A10.
+
+**Additivity.** "No interaction" would mean two items' lifts add up fully, but in the data they add
+up to less (two cards weak alone are not twice as bad together, two strong ones not twice as good).
+With full addition nearly every pair of weak cards became a "combo" and every pair of strong ones a
+clash (Fool: 247 combos, 82% of the positive ones two weak cards). The factor is fitted per table
+over all pairs (`pair_additivity` in the output, 0.88-0.93), and a combo is what is left beyond it.
+
+**At most 60 combos per character and party** (`MAX_COMBOS_PER_TABLE`, the strongest by size;
+`combos_found` in the output has the count before). Package characters pass far more pairs than the
+others (Fool solo: 173, its Melody and arrow cards are weak alone and good together); this keeps their
+standout combos in line with the other characters instead of every pair inside a package.
+
+**Older versions for combos and enchantments (recency decay).** `build_older_history.py` reads the
+releases from v0.107.1 that the daily build doesn't read itself, once, and saves compact per-version
+counts in `history/older/<version>.json.gz` (committed, ~26 MB): combo counts per character and party
+and enchantment counts. Pairs that can't matter at their version's weight are pruned (seen 10+ times
+and count x weight >= 1), so the oldest versions shrink the most. The daily build adds them:
+
+- Each older version counts at most as much as the current data (per character and party; a huge
+  old version like v0.107.1 can't dominate), then its recency decay on top: the first older version
+  `VERSION_WEIGHTS[-1] x OLDER_DECAY` (0.3 x 0.8 = 0.24), each older one 0.8 times the next newer one.
+- Changes since that version (`build_history.classify_changes`): buffed cards/relics keep their old
+  combos; nerfed ones keep them but weakened, by up to half in proportion to the share of the pair's
+  runs from before the nerf, and marked so the mod says so; reworked ones (rework, changed
+  behaviour, relics changed) are left out with all their pairs.
+- Checked: of combos significant in v0.107-v0.111, 79% point the same way in v0.113-v0.115 (54% for
+  noise pairs), strength correlation ~0.5. Combos with few current runs that old data doesn't
+  support drop out; well-supported ones (often linked by card text) come in.
+- The GitHub Action runs `build_older_history.py` before each build: when a new patch pushes a
+  version out of the daily window, it is saved the same way (its dump is still in the cache).
 
 ### Single items: compared with runs that got as far
 
@@ -227,6 +257,9 @@ events and potions from older top-up versions are always counted.
 
 - Each card, relic and potion is shrunk toward the average result of its own rarity (capped at ±5pp), not toward "no effect", so rarity is part of the tier. Ancient cards and relics count as rare.
 - Starter, curse and quest cards are kept out of the card ranking pool (nobody picks them from a reward).
+- Rarity balance: a card's strength mixes its rank among all cards (75%) with its rank among cards of its own rarity (25%), so being rare doesn't by itself put it far above the commons beside it. On card rewards where every card is rare (boss rewards, White Star elites), the rank among rares counts 50% and no rare is shown below D.
+- Shop: the usual price counts half (it is set by rarity, which the tier already has); a price above or below the usual one counts in full.
+- Combo and upgrade tips are only shown outside fights.
 - Foul Potion gets no tier: it is mostly thrown at the Merchant for 100 Gold, so it depends on the map. A hover tip says so instead.
 
 ## Packages (analysis only, `analysis/packages.py`)
@@ -268,6 +301,18 @@ Which card to enchant. Per card and character the data is thin (most cards have 
   type and cost (most others), cost (cost change). `card_traits` gives every card's trait values.
 - Runs are pooled over all characters and parties, per trait value (`buckets`), and compared with
   the group's average pick. Card+enchantment pairs with 100+ runs are kept on their own (`cards`).
+- Counted: cards the player enchanted (`cards_enchanted`) and cards picked already enchanted
+  (Silken Tress's Glam rewards and the like), A8+ and A0–A7.
+- Older versions (`history/older/`, see "Older versions" above) count with the same recency decay
+  as combos. They always count for the trait
+  buckets, with each card's type/cost/hits as it was in that version (the general lesson holds
+  across reworks), and per card only if the card plays the same now (`build_history`).
+  `history/enchantments.json` (committed, updated by the daily build) records how each enchantment
+  works per version (text, what it applies to, stacking); an older version's results for an
+  enchantment that works differently now are left out (Inky lost its +1 damage in v0.111.0).
+  Wording-only changes ("Strike, Defend" -> "Strike or Defend") don't count.
+- In the mod, a card offered already enchanted gets a small bias from these numbers (its own when
+  20+ runs, else its trait's), capped at ±2 win-rate points.
 - What the data says (v0.113-v0.115): Replay on Powers +12-16 points; extra Block on Attacks
   +4-10; strength-like damage only slightly favours 3+ hits; damage % shows no clear size trend.
 - Relics that enchant cards (Gnarled Hammer, Kifuda, Tri-Boomerang, Punch Dagger, Royal Stamp,

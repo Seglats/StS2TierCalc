@@ -43,6 +43,11 @@ jobs:
           key: data-cache-${{ github.run_id }}
           restore-keys: data-cache-
 
+      # Versions that left the daily window (after a new patch) are saved to history/older once;
+      # usually there is nothing to do. Their dumps are still in the cache, so this is quick.
+      - name: Save older versions
+        run: python3 build_older_history.py --workers 2
+
       - name: Build tier data
         env:
           ARGS: ${{ github.event.inputs.args }}   # via env, not pasted into the script
@@ -70,7 +75,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "history unchanged"
           else
-            git commit -m "Update card/relic history"
+            git commit -m "Update history (cards, relics, enchantments, older versions)"
             git push
           fi
 
