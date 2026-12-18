@@ -151,6 +151,7 @@ def download_file(path: str, dest: Path, sha256: str | None) -> Path:
                 last = time.time()
                 pct = f" {done * 100 / total:.0f}%" if total else ""
                 print(f"    {done / 1e6:.0f} MB{pct}")
+    print(f"    done: {done / 1e6:.0f} MB")
     if sha256 and file_sha256(tmp) != sha256:
         tmp.unlink()
         raise RuntimeError(f"{path}: checksum mismatch")
