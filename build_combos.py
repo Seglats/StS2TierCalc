@@ -1,0 +1,1009 @@
+#!/usr/bin/env python3
+"""
+codexTiers server step (WIP).
+
+Builds the data file the codexTiers mod downloads: per-character base stats for
+every card and relic, plus "combo" scores for pairs that win more (or less)
+together than you would expect from each one alone.
+
+Runs the same way locally and in GitHub Actions:
+
+    python3 server/build_combos.py                  # current game version, auto top-up
+    python3 server/build_combos.py --dump FILE.gz   # use a local run dump instead of downloading
+    python3 server/build_combos.py --max-runs 5000  # quick test
+
+Data comes from the public Spire Codex run export (https://spire-codex.com).
+Only the static per-version dump files are downloaded (CDN files, cheap for the
+site), and they are cached in server/.cache and re-used until the site rebuilds them.
+
+How a combo is scored
+---------------------
+For one character, with p0 the average win rate:
+
+  p_a     win rate of runs that ended with A, shrunk toward p0 with K virtual runs
+  expect  logit(p_a) + logit(p_b) - logit(p0)       what A+B "should" win if they don't interact
+  p_ab    win rate of runs with both, shrunk toward sigmoid(expect)
+  combo   logit(p_ab) - expect
+
+combo > 0 means the pair wins more together than separately predicts. Working in
+log-odds cancels most of the "long runs collect more stuff" bias, because both
+single-item rates already carry it.
+
+Pairs whose two items come from different characters are not scored here; the
+runs that contain them are kept in compact form ("cross_runs") so the mod can
+compute those on demand.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import math
+import os
+import pickle
+import re
+import sys
+from concurrent.futures import ProcessPoolExecutor
+import time
+import urllib.request
+
+import build_history
+import mechanics
+import zlib
+from collections import defaultdict
+from typing import NamedTuple
+from pathlib import Path
+
+SITE = "https://spire-codex.com"
+USER_AGENT = "codexTiers-server (github.com; WIP)"
+SCHEMA = 7
+
+HERE = Path(__file__).resolve().parent
+CACHE = HERE / ".cache"
+OUT = HERE / "out"
+
+# Tuning (all WIP; see the module docstring)
+# Versions read, newest first, and how much a run from each counts. All runs of each are used; older
+# versions leave out every card/relic that has changed since (build_history.changed_between), so they
+# only add data for items that still play the same. Pre-releases newer than the latest release are all
+# read at the first weight (then the latest release is "previous"); older pre-releases are skipped.
+VERSION_WEIGHTS = [1.0, 0.5, 0.4, 0.3]
+SHRINK_ITEM = 50.0          # virtual average runs for single items
+SHRINK_PAIR = 200.0         # virtual "no interaction" runs for pairs (strong: ~100k pairs are tested)
+MIN_PAIR_RUNS = 30          # ignore pairs seen in fewer (weighted) runs
+MIN_COMBO = 0.05            # ignore combos smaller than this (log-odds)
+MIN_Z = 2.5                 # ignore combos within 2.5 standard errors of "no interaction"
+# Pairs the card text links (a source + payoff of the same mechanic, see mechanics.py) are plausible
+# before looking at the data, so they need less evidence; the win rate still decides the combo.
+MIN_Z_LINKED = 1.5
+TOP_PARTNERS = 50           # keep the strongest N partners per item
+# Pairs where one item comes with the other (Archaic Tooth turns Bash into Break, Touch of Orobas
+# turns Burning Blood into Black Blood, Claws makes Maul) measure that one choice, not a combo:
+# skipped when the rarer item is in a run with the other this often.
+ALWAYS_TOGETHER = 0.85
+UBIQUITOUS = 0.80           # items in more than 80% of runs (starter cards) get no pairs
+# Abandoned runs count as losses. A "reroll" is abandoned before the first combat (the player
+# didn't like the starting options): it must still count, or rejected starts would only be
+# measured in the runs where the player kept them and won. These weights allow tuning later.
+ABANDONED_WEIGHT = 1.0      # weight of an abandoned run after at least one combat (as a loss)
+REROLL_WEIGHT_SOLO = 0.9    # single player: rerolling for a better start is common, so nearly a full loss
+REROLL_WEIGHT_MULTI = 1.0   # multiplayer: a full loss
+COMBAT_ROOMS = {"monster", "elite", "boss"}
+# Items changed in the newest patch (see build_history.classify_changes): while one has fewer than
+# this many (weighted) runs in a table since the patch, the mod shows its previous-patch tier with a
+# star (A*) and a note, e.g. "Nerfed in newest patch, not enough data yet". "changed_behavior" items
+# never get previous-patch data.
+MIN_CURRENT_RUNS = 150
+USES_PREVIOUS = {"nerf", "buff", "rework", "changed"}
+# Which difficulties count, and how much each run weighs: standard Ascension 10 and Dread (its own
+# game mode, always A10) fully, A9 and A8 a little less. Each run is compared with runs of its own
+# difficulty (ReachTable per bracket), so easier brackets don't flatter the items common in them.
+# Lower Ascensions, Blitz and Daily runs play too differently to include.
+BRACKETS = {("standard", 10): 1.0, ("dread", 10): 1.0, ("standard", 9): 0.85, ("standard", 8): 0.7}
+# Lower Ascensions are used only for combos (which cards/relics work together), never for tiers:
+# what works together barely depends on the Ascension, and these runs double the pair data.
+PAIR_BRACKETS = {("standard", a): 0.5 for a in range(8)}
+# Starting relics whose value is only known after the first combat's card reward (Silken Tress
+# enchants that reward with Glam). Abandoning right after that first combat is still a reroll.
+REROLL_AFTER_FIRST_COMBAT = {"RELIC.SILKEN_TRESS"}
+# Potions in a fight: each use is compared with the loss rate of the same encounter in fights
+# where any potion was used, shrunk toward the room type's rate with this many virtual fights.
+SHRINK_ENCOUNTER = 30.0
+# Event types left out of event-option stats: Ancient options are relics, which get relic badges.
+SKIP_EVENT_TYPES = {"Ancient"}
+
+
+# ---------------------------------------------------------------- downloading
+
+def http_get(path: str) -> bytes:
+    req = urllib.request.Request(SITE + path, headers={"User-Agent": USER_AGENT})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                return resp.read()
+        except Exception as e:  # noqa: BLE001 - retry anything network-ish
+            if attempt == 3:
+                raise
+            wait = 2 ** (attempt + 1)
+            print(f"  GET {path} failed ({e}); retrying in {wait}s", file=sys.stderr)
+            time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
+def download_file(path: str, dest: Path, sha256: str | None) -> Path:
+    """Download a static dump unless the cached copy already matches the manifest hash."""
+    if dest.exists() and sha256 and file_sha256(dest) == sha256:
+        print(f"  cached {dest.name}")
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    req = urllib.request.Request(SITE + path, headers={"User-Agent": USER_AGENT})
+    print(f"  downloading {path}")
+    with urllib.request.urlopen(req, timeout=120) as resp, open(tmp, "wb") as f:
+        total = int(resp.headers.get("Content-Length") or 0)
+        done, last = 0, 0.0
+        while chunk := resp.read(1 << 20):
+            f.write(chunk)
+            done += len(chunk)
+            if time.time() - last > 5:
+                last = time.time()
+                pct = f" {done * 100 / total:.0f}%" if total else ""
+                print(f"    {done / 1e6:.0f} MB{pct}")
+    if sha256 and file_sha256(tmp) != sha256:
+        tmp.unlink()
+        raise RuntimeError(f"{path}: checksum mismatch")
+    tmp.replace(dest)
+    return dest
+
+
+def file_sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def version_key(v: str) -> tuple[int, int, int, str]:
+    core, _, pre = v.lstrip("vV").partition("-")
+    parts = (core.split(".") + ["0", "0", "0"])[:3]
+    nums = tuple(int(p) if p.isdigit() else 0 for p in parts)
+    # a release sorts after its own pre-releases ("" > "rc.8" is False, so invert)
+    return (*nums, "~" if not pre else pre)  # type: ignore[return-value]
+
+
+# ---------------------------------------------------------------- catalog
+
+# Pairs with these measure the run, not a combo: curses such as Ascender's Bane track the
+# Ascension level, statuses come from enemies, and quest cards (Spoils Map) leave the deck
+# once completed, so still holding one mostly means the run ended early.
+NO_PAIR_COLORS = {"CURSE", "STATUS", "QUEST"}
+
+
+CATALOG_MAX_AGE = 24 * 3600   # re-download a cached catalog after a day (beta versions change)
+
+
+def fetch_catalog(version: str, entity: str) -> list[dict]:
+    """One catalog endpoint for one version, cached in .cache/catalog."""
+    path = CACHE / "catalog" / f"{version}-{entity}.json"
+    if not path.exists() or time.time() - path.stat().st_mtime > CATALOG_MAX_AGE:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(http_get(f"/api/{entity}?version={version}"))
+        time.sleep(0.2)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def catalog_version_for(run_version: str, catalog_versions: list[str]) -> str | None:
+    """The catalog to use for a run version: the same one, else the newest older one (v0.111.1 -> v0.111.0)."""
+    older = [v for v in catalog_versions if version_key(v) <= version_key(run_version)]
+    return max(older, key=version_key) if older else None
+
+
+class Catalog(NamedTuple):
+    owner: dict            # card/relic/potion id -> owning character ("" for shared)
+    characters: set        # official character ids
+    no_pair: set           # items left out of pairs
+    events: set            # event ids (EVENT.X without the prefix) that get option stats
+    ancients: set          # Ancient event ids (NEOW, PAEL, ...): their relics are compared per Ancient
+
+
+def load_catalog(version: str) -> Catalog:
+    owner: dict[str, str] = {}
+    no_pair: set[str] = set()
+    chars = {c["id"] for c in fetch_catalog(version, "characters")}
+    for c in fetch_catalog(version, "cards"):
+        color = (c.get("color") or "").upper()
+        owner["CARD." + c["id"]] = color if color in chars else ""
+        if color in NO_PAIR_COLORS:
+            no_pair.add("CARD." + c["id"])
+    for r in fetch_catalog(version, "relics"):
+        pool = (r.get("pool") or "").upper()
+        owner["RELIC." + r["id"]] = pool if pool in chars else ""
+    for x in fetch_catalog(version, "potions"):
+        pool = (x.get("pool") or "").upper()
+        owner["POTION." + x["id"]] = pool if pool in chars else ""
+    all_events = fetch_catalog(version, "events")
+    events = {e["id"] for e in all_events if e.get("type") not in SKIP_EVENT_TYPES}
+    ancients = {e["id"] for e in all_events if e.get("type") == "Ancient"}
+    return Catalog(owner, chars, no_pair, events, ancients)
+
+
+# ---------------------------------------------------------------- enchantment guide
+#
+# Which cards an enchantment works best on. Per card there is too little data (most cards are
+# enchanted a handful of times per character), so enchantments are grouped by what they do, each
+# group has a card trait we expect to matter (strength-like damage: number of hits; damage %: size
+# of the hit; replay: card type, Powers expected best; ...), and the data says how runs did per
+# trait value, all characters together. Picks common enough to stand alone (COMMON_ENCHANT_RUNS)
+# are also listed per card. Tezcatara's Ember is left out: the game picks the card, not the player.
+
+ENCHANT_GROUPS = {  # group id -> (label, enchantments, trait)
+    "strength": ("strength-like damage", ["SHARP", "MOMENTUM", "VIGOROUS"], "hits"),
+    "damage_pct": ("damage %", ["INSTINCT", "CORRUPTED"], "damage"),
+    "replay": ("Replay", ["SPIRAL", "GLAM"], "type_cost"),
+    "innate_retain": ("Innate / Retain", ["ROYALLY_APPROVED", "STEADY"], "type_cost"),
+    "block": ("extra Block", ["NIMBLE", "ADROIT"], "type_cost"),
+    "first_play": ("first-play bonus", ["SWIFT", "SOWN"], "type_cost"),
+    "cost": ("cost change", ["SLITHER", "SLUMBERING_ESSENCE"], "cost"),
+    "perfect_fit": ("Perfect Fit", ["PERFECT_FIT"], "type_cost"),
+    "imbued": ("Imbued", ["IMBUED"], "type_cost"),
+    "souls_power": ("Soul's Power", ["SOULS_POWER"], "type_cost"),
+    "goopy": ("Goopy", ["GOOPY"], "type_cost"),
+    "clone": ("Clone", ["CLONE"], "type_cost"),
+    "inky": ("Inky", ["INKY"], "type_cost"),
+}
+COMMON_ENCHANT_RUNS = 100
+
+
+def card_traits(card: dict) -> dict[str, str]:
+    """The trait values ENCHANT_GROUPS can use, as display labels."""
+    desc = card.get("description") or ""
+    hits = 3 if re.search(r"X times", desc) else (card.get("hit_count") or 1)
+    cost = card.get("cost")
+    cost_label = "X" if card.get("is_x_cost") else str(cost) if isinstance(cost, int) and cost >= 0 else "?"
+    cost_band = "X" if cost_label == "X" else "0" if cost == 0 else "1" if cost == 1 else "2+"
+    total = (card.get("damage") or 0) * hits
+    return {
+        "hits": "1 hit" if hits == 1 else "2 hits" if hits == 2 else "3+ hits",
+        "damage": "under 10 damage" if total < 10 else "10-19 damage" if total < 20 else "20+ damage",
+        "type_cost": f"{card.get('type')}s costing {cost_band}",
+        "cost": f"cost {cost_label}",
+    }
+
+
+def enchant_guide(tables: list[dict], cards: list[dict]) -> dict:
+    traits = {"CARD." + c["id"]: card_traits(c) for c in cards if c.get("type") in ("Attack", "Skill", "Power")}
+    total: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+    for t in tables:
+        for k, v in t["enchants"].items():
+            for i in range(3):
+                total[k][i] += v[i]
+    groups = {}
+    for gid, (label, members, trait) in ENCHANT_GROUPS.items():
+        per_card: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        for k, v in total.items():
+            ench, _, card = k.partition("|")
+            if ench.removeprefix("ENCHANTMENT.") in members and card in traits:
+                for i in range(3):
+                    per_card[card][i] += v[i]
+        buckets: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        for card, v in per_card.items():
+            for i in range(3):
+                buckets[traits[card][trait]][i] += v[i]
+        groups[gid] = {
+            "label": label, "enchantments": members, "trait": trait,
+            "all": triples({"all": [sum(v[i] for v in per_card.values()) for i in range(3)]}).get("all", [0, 0, 0]),
+            "buckets": triples(buckets),
+            "cards": triples({c: v for c, v in per_card.items() if v[0] >= COMMON_ENCHANT_RUNS}),
+        }
+    return {"groups": groups, "card_traits": dict(sorted(traits.items()))}
+
+
+# ---------------------------------------------------------------- balance changes between versions
+#
+# Runs from an older version only count for items that play the same in the build's version.
+# build_history.py keeps our own record of every card's and relic's values per version
+# (server/history/items.json) and answers "what changed between these two versions".
+
+# ---------------------------------------------------------------- reading runs
+
+class PlayerRun(NamedTuple):
+    char: str
+    party: str            # "solo" or "multi"
+    win: bool
+    items: frozenset      # card and relic ids in the final deck
+    weight: float         # 1.0, or less for rerolls
+    floors: dict          # item id -> floor it was first added on
+    reached: int          # floors the run got through
+    bracket: tuple = ("standard", 10)  # (game mode, ascension)
+    pairs_only: bool = False  # lower-Ascension run: used for combos only (PAIR_BRACKETS)
+    events: tuple = ()    # (event option key, floor) for each option picked
+    potions: tuple = ()   # (potion id, floor) for each potion taken from a reward or bought
+    potion_fights: tuple = ()  # (potion id, encounter id, room type, fight lost) for each potion used
+    ancients: tuple = ()  # ("NEOW|RELIC.X", floor) for each relic chosen at an Ancient
+    act1_end: int = 0     # last floor of Act 1 (0 = unknown)
+    enchants: tuple = ()  # ("ENCHANTMENT.X|CARD.Y", floor) for each card the player enchanted
+    # card id -> floor it was upgraded on (or added on, if it came upgraded), for cards that are
+    # upgraded in the final deck (any copy); the other cards in `floors` were not upgraded
+    upgraded: tuple = ()
+
+
+def option_key(title_key: str) -> str:
+    """'TRASH_HEAP.pages.INITIAL.options.DIVE_IN.title' -> 'TRASH_HEAP.pages.INITIAL.options.DIVE_IN' (the game's TextKey)."""
+    return title_key.removesuffix(".title")
+
+
+def walk_points(run: dict, lost_run: bool) -> dict:
+    """Event options, potion picks, potion uses, Ancient relics, enchanted and upgraded cards per player id."""
+    out: dict = defaultdict(lambda: ([], [], [], [], [], []))
+    points = [p for act in run.get("map_point_history") or [] for p in act]
+    for i, point in enumerate(points):
+        floor = i + 1
+        room = (point.get("rooms") or [{}])[-1]
+        room_type = room.get("room_type") or point.get("map_point_type")
+        combat = room_type in COMBAT_ROOMS
+        # The fight was lost if the run ended in it (abandoned runs excluded: nobody died).
+        lost = combat and lost_run and i == len(points) - 1
+        for ps in point.get("player_stats") or []:
+            events, potions, fights, ancients, enchants, upgrades = out[ps.get("player_id")]
+            for c in ps.get("upgraded_cards") or []:
+                if isinstance(c, str):
+                    upgrades.append((c, floor))
+            ancient = (room.get("model_id") or "").removeprefix("EVENT.")
+            for c in ps.get("ancient_choice") or []:
+                if c.get("was_chosen") and c.get("TextKey"):
+                    ancients.append((f"{ancient}|RELIC.{c['TextKey']}", floor))
+            for c in ps.get("cards_enchanted") or []:
+                card = (c.get("card") or {}).get("id")
+                if c.get("enchantment") and card:
+                    enchants.append((f"{c['enchantment']}|{card}", floor))
+            for c in ps.get("event_choices") or []:
+                key = (c.get("title") or {}).get("key")
+                if key and ".options." in key:
+                    events.append((option_key(key), floor))
+            for c in ps.get("potion_choices") or []:
+                if c.get("was_picked") and c.get("choice"):
+                    potions.append((c["choice"], floor))
+            for x in ps.get("bought_potions") or []:
+                potions.append((x, floor))
+            if combat:
+                for x in ps.get("potion_used") or []:
+                    fights.append((x, room.get("model_id") or "", room_type, lost))
+    return out
+
+
+class ReadStats:
+    def __init__(self) -> None:
+        self.abandoned = 0
+        self.rerolls = 0
+        self.late_rerolls = 0  # rerolls after the first combat (REROLL_AFTER_FIRST_COMBAT)
+        self.by_mode: dict[str, int] = defaultdict(int)  # runs read per game mode
+
+
+def combats_fought(run: dict) -> int:
+    return sum(1 for act in run.get("map_point_history") or [] for point in act
+               if point.get("map_point_type") in COMBAT_ROOMS)
+
+
+def read_runs(path: Path, limit: int | None, info: ReadStats):
+    """Yields compact player-runs: (character, party, win, frozenset of item ids, weight).
+
+    party is "solo" or "multi" (2-4 players all count as multi). Tolerates a truncated file."""
+    seen: set[tuple] = set()
+    count = 0
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    run = json.loads(line)
+                except json.JSONDecodeError:
+                    continue  # last line of a truncated file
+                bracket = (run.get("game_mode"), run.get("ascension"))
+                pairs_only = bracket not in BRACKETS
+                if pairs_only and bracket not in PAIR_BRACKETS:
+                    continue
+                info.by_mode[f"{bracket[0]} A{bracket[1]}"] += 1
+                win = bool(run.get("win"))
+                abandoned = bool(run.get("was_abandoned"))
+                combats = combats_fought(run) if abandoned else 0
+                reached = sum(len(act) for act in run.get("map_point_history") or [])
+                act1_end = len((run.get("map_point_history") or [[]])[0])
+                solo = len(run.get("players") or []) <= 1
+                per_player = walk_points(run, not win and not abandoned)
+                for p in run.get("players") or []:
+                    char = (p.get("character") or "").removeprefix("CHARACTER.")
+                    # multiplayer runs appear once per submitting player: de-duplicate
+                    key = (run.get("seed"), run.get("start_time"), p.get("id"), char)
+                    if not char or key in seen:
+                        continue
+                    seen.add(key)
+                    floors: dict[str, int] = {}
+                    for x in (p.get("deck") or []) + (p.get("relics") or []):
+                        if "id" in x:
+                            f = x.get("floor_added_to_deck") or 1
+                            floors[x["id"]] = min(f, floors.get(x["id"], f))
+                    items = set(floors)
+                    relics = {r["id"] for r in p.get("relics") or [] if "id" in r}
+                    weight = PAIR_BRACKETS[bracket] if pairs_only else BRACKETS[bracket]
+                    if abandoned:
+                        reroll = combats == 0 or (combats == 1 and not relics.isdisjoint(REROLL_AFTER_FIRST_COMBAT))
+                        if reroll:
+                            weight *= REROLL_WEIGHT_SOLO if solo else REROLL_WEIGHT_MULTI
+                        else:
+                            weight *= ABANDONED_WEIGHT
+                        info.abandoned += 1
+                        info.rerolls += reroll
+                        info.late_rerolls += reroll and combats == 1
+                        if weight <= 0:
+                            continue
+                    events, potions, fights, ancients, enchants, upgrades = per_player.get(p.get("id"), ((), (), (), (), (), ()))
+                    upgraded: dict[str, int] = {}
+                    for x in p.get("deck") or []:
+                        if "id" in x and (x.get("current_upgrade_level") or 0) > 0:
+                            added = x.get("floor_added_to_deck") or 1
+                            later = [f for c, f in upgrades if c == x["id"] and f >= added]
+                            f = min(later) if later else added
+                            upgraded[x["id"]] = min(f, upgraded.get(x["id"], f))
+                    yield PlayerRun(char, "solo" if solo else "multi", win and not abandoned, frozenset(items),
+                                    weight, floors, reached, bracket=bracket, pairs_only=pairs_only, events=tuple(events),
+                                    potions=tuple(potions), potion_fights=tuple(fights), ancients=tuple(ancients),
+                                    act1_end=act1_end, enchants=tuple(enchants), upgraded=tuple(upgraded.items()))
+                    count += 1
+                    if limit and count >= limit:
+                        return
+    except (EOFError, zlib.error, OSError) as e:
+        print(f"  note: {path.name} ended early ({type(e).__name__}); using what was read", file=sys.stderr)
+
+
+# ---------------------------------------------------------------- parsed-run cache and parallel reading
+#
+# Reading a dump (gunzip + one JSON parse per line) is most of the build time, and a dump only changes
+# when Spire Codex rebuilds it. So each file's parsed runs are cached in .cache/parsed, keyed by the
+# file's size and modification time plus everything that changes what read_runs produces. Files not
+# in the cache are read in parallel, one process per file (threads would not help: JSON parsing holds
+# Python's global lock).
+
+PARSE_VERSION = 4  # bump whenever read_runs / walk_points change what they produce
+
+
+def _parse_key(path: Path, limit: int | None) -> str:
+    st = path.stat()
+    settings = (PARSE_VERSION, sorted(BRACKETS.items()), sorted(PAIR_BRACKETS.items()), ABANDONED_WEIGHT, REROLL_WEIGHT_SOLO, REROLL_WEIGHT_MULTI,
+                sorted(COMBAT_ROOMS), sorted(REROLL_AFTER_FIRST_COMBAT), limit, st.st_size, int(st.st_mtime))
+    return hashlib.sha256(repr(settings).encode()).hexdigest()[:16]
+
+
+def load_runs(path: Path, limit: int | None) -> tuple[list[PlayerRun], ReadStats]:
+    """read_runs for a whole file, through the parsed-run cache."""
+    runs, info = _load_runs_plain(path, limit)
+    stats = ReadStats()
+    stats.abandoned, stats.rerolls, stats.late_rerolls = info["abandoned"], info["rerolls"], info["late_rerolls"]
+    stats.by_mode.update(info["by_mode"])
+    return [PlayerRun(*r) for r in runs], stats
+
+
+def _load_runs_plain(path: Path, limit: int | None) -> tuple[list[tuple], dict]:
+    """Plain tuples and dicts, so results pickle safely between processes and runs."""
+    cache = CACHE / "parsed" / f"{path.name}.{_parse_key(path, limit)}.pickle"
+    if cache.exists():
+        try:
+            with open(cache, "rb") as f:
+                return pickle.load(f)
+        except Exception:  # noqa: BLE001 - a broken cache file is just re-read
+            pass
+    info = ReadStats()
+    runs = [tuple(r) for r in read_runs(path, limit, info)]
+    result = (runs, {"abandoned": info.abandoned, "rerolls": info.rerolls, "late_rerolls": info.late_rerolls,
+                     "by_mode": dict(info.by_mode)})
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    for old in cache.parent.glob(f"{path.name}.*.pickle"):
+        old.unlink()  # earlier settings or an older copy of the dump
+    tmp = cache.with_suffix(".part")
+    with open(tmp, "wb") as f:
+        pickle.dump(result, f, protocol=pickle.HIGHEST_PROTOCOL)
+    tmp.replace(cache)
+    return result
+
+
+def load_runs_parallel(paths: list[Path], limit: int | None) -> list[tuple[list[PlayerRun], ReadStats]]:
+    """load_runs for several files at once, in the same order."""
+    if len(paths) <= 1:
+        return [load_runs(p, limit) for p in paths]
+    with ProcessPoolExecutor(max_workers=min(len(paths), os.cpu_count() or 1)) as pool:
+        futures = [pool.submit(_load_runs_plain, p, limit) for p in paths]
+        plain = [f.result() for f in futures]
+    out = []
+    for runs, info in plain:
+        stats = ReadStats()
+        stats.abandoned, stats.rerolls, stats.late_rerolls = info["abandoned"], info["rerolls"], info["late_rerolls"]
+        stats.by_mode.update(info["by_mode"])
+        out.append(([PlayerRun(*r) for r in runs], stats))
+    return out
+
+
+# ---------------------------------------------------------------- statistics
+
+def logit(p: float) -> float:
+    p = min(max(p, 1e-6), 1 - 1e-6)
+    return math.log(p / (1 - p))
+
+
+def sigmoid(x: float) -> float:
+    return 1 / (1 + math.exp(-x))
+
+
+class ReachTable:
+    """Win chance of runs that got at least as far as a given floor, for one character and party.
+
+    An item added on floor 30 only exists in runs that reached floor 30, and those win far more
+    often than the average run (relics are the worst case: most are picked up late). So each item
+    is compared with the runs that reached the floor it was added on, not with all runs.
+    """
+
+    def __init__(self, runs: list[tuple[float, bool, int]]) -> None:  # (weight, win, floors reached)
+        top = max((r for _, _, r in runs), default=1) + 1
+        n, w = [0.0] * (top + 1), [0.0] * (top + 1)
+        for weight, win, reached in runs:
+            n[reached] += weight
+            w[reached] += weight if win else 0.0
+        for f in range(top - 1, -1, -1):  # cumulative: reached floor f or further
+            n[f] += n[f + 1]
+            w[f] += w[f + 1]
+        self._p = [w[f] / n[f] if n[f] else 0.0 for f in range(top + 1)]
+        self._top = top
+
+    def at(self, floor: int) -> float:
+        return self._p[max(0, min(floor, self._top))]
+
+
+class CharacterStats:
+    def __init__(self) -> None:
+        self.runs = 0.0
+        self.wins = 0.0
+        self.items: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])   # id -> [n, w, expected w]
+        self.pairs: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])  # [n, w, expected w]
+        # Same [runs, wins, expected wins] as items, for event options picked and potions taken.
+        self.events: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        self.potions: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        # "NEOW|RELIC.X" -> relics chosen at each Ancient (compared only with that Ancient's other relics)
+        self.ancients: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        # Cards added to the deck in Act 1 only, for the Act 1 tier list (same [n, w, expected w]).
+        self.items_act1: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        # Cards upgraded in the final deck (expected at the floor upgraded on) and not upgraded.
+        self.upgraded: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        self.not_upgraded: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        # "ENCHANTMENT.X|CARD.Y" -> runs that put that enchantment on that card
+        self.enchants: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        # potion -> [fights used in, fights lost, expected losses for those encounters]
+        self.potion_fights: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+
+    def add_choices(self, r: "PlayerRun", weight: float, reach: "ReachTable", encounter_loss, catalog: "Catalog") -> None:
+        events, owner = catalog.events, catalog.owner
+        w = weight if r.win else 0.0
+        mine = lambda x: x in owner and owner[x] in ("", r.char)  # noqa: E731
+        for key, floor in set(r.events):  # an option counts once per run
+            if key.partition(".")[0] in events:
+                s = self.events[key]
+                s[0] += weight; s[1] += w; s[2] += weight * reach.at(floor)
+        firsts_e: dict[str, int] = {}
+        for key, floor in r.enchants:  # a card enchanted twice the same way counts once per run
+            firsts_e[key] = min(floor, firsts_e.get(key, floor))
+        for key, floor in firsts_e.items():
+            if key.partition("|")[2] in owner:
+                s = self.enchants[key]
+                s[0] += weight; s[1] += w; s[2] += weight * reach.at(floor)
+        for key, floor in set(r.ancients):
+            ancient, _, relic = key.partition("|")
+            if ancient in catalog.ancients and relic in owner:
+                s = self.ancients[key]
+                s[0] += weight; s[1] += w; s[2] += weight * reach.at(floor)
+        firsts: dict[str, int] = {}
+        for x, floor in r.potions:
+            firsts[x] = min(floor, firsts.get(x, floor))
+        for x, floor in firsts.items():
+            if mine(x):
+                s = self.potions[x]
+                s[0] += weight; s[1] += w; s[2] += weight * reach.at(floor)
+        for x, encounter, room_type, lost in r.potion_fights:
+            if mine(x):
+                s = self.potion_fights[x]
+                s[0] += weight; s[1] += weight if lost else 0.0; s[2] += weight * encounter_loss(encounter, room_type)
+
+    def add_upgrades(self, items: list[str], r: "PlayerRun", weight: float, expected: dict[str, float], reach) -> None:
+        """Each card of the final deck, split by whether it ended upgraded."""
+        w = weight if r.win else 0.0
+        up = dict(r.upgraded)
+        for i in items:
+            if not i.startswith("CARD."):
+                continue
+            if i in up:
+                s = self.upgraded[i]
+                s[0] += weight; s[1] += w; s[2] += weight * reach.at(up[i])
+            else:
+                s = self.not_upgraded[i]
+                s[0] += weight; s[1] += w; s[2] += weight * expected[i]
+
+    def add_act1(self, items: list[str], r: "PlayerRun", weight: float, expected: dict[str, float]) -> None:
+        """Cards from `items` that were added during Act 1."""
+        if r.act1_end <= 0:
+            return
+        w = weight if r.win else 0.0
+        for i in items:
+            if i.startswith("CARD.") and r.floors.get(i, 1) <= r.act1_end:
+                s = self.items_act1[i]
+                s[0] += weight; s[1] += w; s[2] += weight * expected[i]
+
+    def add(self, items: list[str], win: bool, weight: float, expected: dict[str, float], pairs: bool = True) -> None:
+        """expected: item -> win chance of a run that reached the floor the item was added on.
+        pairs=False skips pair counting (tier stats; combos come from pair_stats)."""
+        self.runs += weight
+        w = weight if win else 0.0
+        self.wins += w
+        for i in items:
+            s = self.items[i]
+            s[0] += weight
+            s[1] += w
+            s[2] += weight * expected[i]
+        if not pairs:
+            return
+        for a in range(len(items)):
+            ia = items[a]
+            ea = expected[ia]
+            for b in range(a + 1, len(items)):
+                ib = items[b]
+                s = self.pairs[(ia, ib)]
+                s[0] += weight
+                s[1] += w
+                s[2] += weight * max(ea, expected[ib])  # the pair exists from the later item's floor on
+
+    def finish(self, no_pair: set[str], linked: dict[tuple[str, str], str] | None = None) -> dict:
+        p0 = self.wins / self.runs if self.runs else 0.0
+        # Starter cards and relics are in nearly every run: their pairs say nothing.
+        ubiquitous = {i for i, (n, _, _) in self.items.items() if n > UBIQUITOUS * self.runs} | no_pair
+        # Each item's lift over what runs reaching its floor win (log-odds), shrunk toward none.
+        # Raw win rates can't be used: an item in the final deck wins more mostly because it was
+        # picked up late in a run that went far, so two late items always looked worse together
+        # than "each alone" predicted, and every combo came out negative.
+        def clamp(p: float) -> float:
+            return min(max(p, 1e-4), 1 - 1e-4)
+        lift = {}
+        for i, (n, w, e) in self.items.items():
+            exp_i = clamp(e / n) if n else p0
+            lift[i] = logit(clamp((w + exp_i * SHRINK_ITEM) / (n + SHRINK_ITEM))) - logit(exp_i)
+
+        # Items that come with another (Break with Archaic Tooth): their pairs with third items
+        # repeat the creator's (Break + Stoke = Archaic Tooth + Stoke), so only the creator keeps them.
+        derived = set()
+        for (a, b), (n, _, _) in self.pairs.items():
+            na, nb = self.items[a][0], self.items[b][0]
+            if a in ubiquitous or b in ubiquitous:  # starter items are with everything
+                continue
+            if n >= MIN_PAIR_RUNS and n >= ALWAYS_TOGETHER * min(na, nb):
+                # a card that comes with a relic was made by it (Archaic Tooth -> Break); else the rarer one
+                if a.startswith("CARD.") != b.startswith("CARD."):
+                    derived.add(a if a.startswith("CARD.") else b)
+                else:
+                    derived.add(a if na < nb else b)
+
+        partners: dict[str, list[tuple[float, str, float, int]]] = defaultdict(list)
+        for (a, b), (n, w, e) in self.pairs.items():
+            if n < MIN_PAIR_RUNS or a in ubiquitous or b in ubiquitous or a in derived or b in derived:
+                continue
+            expect = logit(clamp(e / n)) + lift[a] + lift[b]
+            p_ab = (w + sigmoid(expect) * SHRINK_PAIR) / (n + SHRINK_PAIR)
+            combo = logit(p_ab) - expect
+            # standard error of a log-odds estimate from n runs
+            z = (logit((w + 0.5) / (n + 1)) - expect) * math.sqrt(n * p_ab * (1 - p_ab))
+            mechanic = (linked or {}).get((min(a, b), max(a, b)))
+            if abs(combo) < MIN_COMBO or abs(z) < (MIN_Z_LINKED if mechanic else MIN_Z):
+                continue
+            rank = abs(combo) * math.sqrt(n)  # strong AND well-supported first
+            partners[a].append((rank, b, combo, round(n), mechanic))
+            partners[b].append((rank, a, combo, round(n), mechanic))
+
+        pairs_out = {}
+        for item, lst in partners.items():
+            lst.sort(reverse=True)
+            pairs_out[item] = [[b, round(c, 3), n] + ([m] if m else []) for _, b, c, n, m in lst[:TOP_PARTNERS]]
+
+        return {
+            "runs": round(self.runs, 1),
+            "wins": round(self.wins, 1),
+            "baseline": round(p0, 4),
+            "items": {i: [round(n, 1), round(w, 1), round(e, 1)] for i, (n, w, e) in sorted(self.items.items())},
+            "pairs": dict(sorted(pairs_out.items())),
+            "events": triples(self.events),
+            "potions": triples(self.potions),
+            "ancients": triples(self.ancients),
+            "items_act1": triples(self.items_act1),
+            "upgraded": triples(self.upgraded),
+            "not_upgraded": triples(self.not_upgraded),
+            "enchants": triples(self.enchants),
+            "potion_fights": triples(self.potion_fights, digits=2),
+        }
+
+
+def triples(d: dict[str, list[float]], digits: int = 1) -> dict:
+    return {k: [round(n, 1), round(w, 1), round(e, digits)] for k, (n, w, e) in sorted(d.items()) if n > 0}
+
+
+class EncounterLoss:
+    """Chance to lose a fight in which a potion was used, per encounter (all characters together).
+
+    Potions are drunk when a fight goes badly, so comparing with all fights would make every potion
+    look harmful. Comparing with other potion uses in the same encounter measures which potion
+    helped more than the average potion there; rare encounters lean on their room type's rate."""
+
+    def __init__(self, uses: list[tuple[str, str, bool, float]]) -> None:  # (encounter, room type, lost, weight)
+        enc: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
+        rooms: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
+        for e, room, lost, w in uses:
+            for d in (enc[e], rooms[room]):
+                d[0] += w
+                d[1] += w if lost else 0.0
+        self._room = {k: l / n for k, (n, l) in rooms.items() if n}
+        self._enc = {k: (l, n) for k, (n, l) in enc.items()}
+        self._cache: dict[tuple[str, str], float] = {}
+
+    def __call__(self, encounter: str, room_type: str) -> float:
+        key = (encounter, room_type)
+        if key not in self._cache:
+            prior = self._room.get(room_type, 0.0)
+            l, n = self._enc.get(encounter, (0.0, 0.0))
+            self._cache[key] = (l + prior * SHRINK_ENCOUNTER) / (n + SHRINK_ENCOUNTER)
+        return self._cache[key]
+
+
+# ---------------------------------------------------------------- main
+
+def candidate_sources(manifest: dict, game_version: str | None) -> list[tuple[str, dict, float]]:
+    """Versions to read, newest first: the game version, then older ones (weighted down) for top-up."""
+    versions = {v: x for v, x in manifest["versions"].items() if x.get("runs", 0) > 0}
+    ordered = sorted(versions, key=version_key, reverse=True)
+    if game_version:
+        ordered = [v for v in ordered if version_key(v) <= version_key(game_version)]
+    # Pre-releases newer than the latest release are the newest data: all of them count as the current
+    # version. Pre-releases older than a release (v0.113.0-rc.8 before v0.113.0) were replaced by it.
+    releases = [v for v in ordered if "-" not in v]
+    latest_release = releases[0] if releases else None
+    pre = [v for v in ordered if "-" in v and (latest_release is None or version_key(v) > version_key(latest_release))]
+    current = [(v, versions[v], VERSION_WEIGHTS[0]) for v in pre]
+    older_weights = VERSION_WEIGHTS[1:] if pre else VERSION_WEIGHTS
+    return current + [(v, versions[v], w) for v, w in zip(releases, older_weights)]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", help="game version to build for (default: newest on the site)")
+    ap.add_argument("--dump", type=Path, help="use this local .jsonl.gz instead of downloading")
+    ap.add_argument("--no-topup", action="store_true", help="only use the newest version, even if it has few runs")
+    ap.add_argument("--max-runs", type=int, help="stop after this many player-runs per source (testing)")
+    ap.add_argument("--out", type=Path, default=OUT / "combos.json.gz")
+    args = ap.parse_args()
+    t0 = time.time()
+
+    if args.dump:
+        version = args.version or "local"
+        sources = [(version, {"url": None}, 1.0)]
+    else:
+        manifest = json.loads(http_get("/api/exports/runs/manifest"))
+        sources = candidate_sources(manifest, args.version)
+        if not sources:
+            print("no run data for that version", file=sys.stderr)
+            return 1
+        version = sources[0][0]
+    print(f"building for {version} from {', '.join(f'{v} x{w}' for v, _, w in sources)}")
+
+    catalog_version = args.version or (version if version != "local" else None)
+    if not catalog_version:
+        print("--version is required with --dump (to load the card/relic catalog)", file=sys.stderr)
+        return 1
+    history = build_history.update(quiet=True)  # also brings server/history up to date
+    catalog_versions = list(history["versions"])
+    build_catalog = catalog_version_for(catalog_version, catalog_versions)
+    if not build_catalog:
+        print(f"no card/relic catalog for {catalog_version}", file=sys.stderr)
+        return 1
+    catalog = load_catalog(build_catalog)
+    owner, official, no_pair = catalog.owner, catalog.characters, catalog.no_pair
+    linked = mechanics.links(fetch_catalog(build_catalog, "cards"), fetch_catalog(build_catalog, "relics"))
+    print(f"mechanics: {len(linked):,} source + payoff pairs linked by card text")
+    if build_catalog != catalog_version:
+        print(f"catalog: no data for {catalog_version}, using {build_catalog}")
+    print(f"catalog: {len(owner)} cards and relics, characters {', '.join(sorted(official))}")
+
+    # What changed in the newest patch, and how (nerf / buff / rework / changed_behavior / changed).
+    older_catalogs = [c for c in catalog_versions if build_history.version_key(c) < build_history.version_key(build_catalog)]
+    prev_catalog = max(older_catalogs, key=build_history.version_key) if older_catalogs else None
+    patch = build_history.classify_changes(prev_catalog, build_catalog, history) if prev_catalog else {}
+    carry = {i for i, c in patch.items() if c["kind"] in USES_PREVIOUS}  # items that may use previous-patch data
+    if patch:
+        kinds = defaultdict(int)
+        for c in patch.values():
+            kinds[c["kind"]] += 1
+        print(f"patch {prev_catalog} -> {build_catalog}: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
+    # (character, party) -> item -> [runs, wins] from the previous patch, for items in `carry`
+    previous: dict[tuple[str, str], dict[str, list[float]]] = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0]))
+    read_previous = False
+
+    previous_runs: list[tuple[PlayerRun, float, set[str]]] = []
+
+    # Runs played with content mods (cards/relics no official catalog knows, e.g. CHAOS_CARD048)
+    # are left out entirely: modded content changes the balance, and the unknown items would
+    # otherwise be ranked too, filling the middle of every pool with near-empty entries.
+    known_by_catalog: dict[str | None, set[str]] = {}
+
+    def vanilla(all_runs: list[PlayerRun], run_catalog: str | None) -> tuple[list[PlayerRun], int]:
+        if run_catalog not in known_by_catalog:
+            extra = load_catalog(run_catalog).owner.keys() if run_catalog and run_catalog != build_catalog else ()
+            known_by_catalog[run_catalog] = set(owner) | set(extra)
+        known = known_by_catalog[run_catalog]
+        runs = [r for r in all_runs if r[0] in official]  # drop modded characters
+        kept = [r for r in runs if r.items <= known]
+        return kept, len(runs) - len(kept)
+
+    def add_previous(runs: list[PlayerRun], weight: float, old_catalog: str | None) -> None:
+        # Only runs whose catalog plays like the previous patch for that item.
+        same_as_prev = carry - (build_history.changed_between(history, old_catalog, prev_catalog)
+                                if old_catalog and old_catalog != prev_catalog else set())
+        previous_runs.extend((r, weight, same_as_prev) for r in runs if r.items & same_as_prev)
+
+    # Runs are collected first and counted after, because each item's expected win chance needs
+    # the win chance by floor reached of all runs in its table (ReachTable).
+    pending: list[tuple[tuple[str, str], list[str], PlayerRun, float]] = []
+
+    stats: dict[tuple[str, str], CharacterStats] = defaultdict(CharacterStats)  # (character, party)
+    # Combos come from their own stats: the tier runs plus lower-Ascension runs (PAIR_BRACKETS).
+    pair_stats: dict[tuple[str, str], CharacterStats] = defaultdict(CharacterStats)
+    cross_runs: list[tuple[str, str, bool, float, list[str]]] = []
+    source_info = []
+
+    total = 0.0
+    if args.no_topup:
+        sources = sources[:1]
+    # Download first (one at a time, polite to the site), then read every file in parallel.
+    paths = [args.dump if args.dump else download_file(info["url"], CACHE / f"runs-{v}.jsonl.gz", info.get("sha256"))
+             for v, info, _ in sources]
+    loaded = load_runs_parallel(paths, args.max_runs)
+    print(f"  read {len(paths)} run files ({time.time() - t0:.0f}s)")
+    for (v, info, weight), (all_runs, read_info) in zip(sources, loaded):
+        old_catalog = catalog_version_for(v, catalog_versions)
+        runs, modded = vanilla(all_runs, old_catalog)
+        pair_runs = [r for r in runs if r.pairs_only]
+        runs = [r for r in runs if not r.pairs_only]
+        # Older versions: leave out cards/relics that have changed since, so they only count
+        # with the version they play like now.
+        changed: set[str] = set()
+        if total > 0 and old_catalog and old_catalog != build_catalog:
+            changed = build_history.changed_between(history, old_catalog, build_catalog)
+            print(f"  {v}: {len(changed)} cards/relics changed since (catalog {old_catalog} -> {build_catalog}), "
+                  f"their runs from {v} are ignored: {', '.join(sorted(changed)) or '-'}")
+        if changed and carry:
+            add_previous(runs, weight, old_catalog)
+            read_previous = True
+        for r in runs + pair_runs:
+            items = r.items - changed if changed else r.items
+            mine = sorted(i for i in items if owner.get(i, "") in ("", r.char))
+            pending.append(((r.char, r.party), mine, r, weight * r.weight))
+            if r.pairs_only:
+                continue
+            if len(mine) != len(items):  # has another character's card/relic
+                cross_runs.append((r.char, r.party, r.win, weight * r.weight, sorted(items)))
+        total += len(runs) * weight
+        source_info.append({"version": v, "player_runs": len(runs), "weight": weight,
+                            "abandoned": read_info.abandoned, "rerolls": read_info.rerolls,
+                            "rerolls_after_first_combat": read_info.late_rerolls,
+                            "modded_runs_dropped": modded, "pair_only_runs": len(pair_runs),
+                            "runs_by_mode": dict(read_info.by_mode),
+                            "catalog": old_catalog, "ignored_changed_items": sorted(changed)})
+        modes = ", ".join(f"{m} {n:,}" for m, n in sorted(read_info.by_mode.items()))
+        print(f"  {v}: {len(runs):,} player-runs x{weight} ({modes}), of which {read_info.abandoned:,} abandoned runs "
+              f"({read_info.rerolls:,} rerolls, {read_info.late_rerolls:,} of them after the first combat) counted as losses; "
+              f"{modded:,} modded runs dropped; {len(pair_runs):,} A0-A7 runs for combos only (total {total:,.0f}, {time.time() - t0:.0f}s)")
+
+    # Win chance by floor reached, per table AND difficulty: each run is compared with its own bracket.
+    by_table: dict[tuple, list[tuple[float, bool, int]]] = defaultdict(list)
+    for key, _, r, w in pending:
+        by_table[(*key, r.bracket)].append((w, r.win, r.reached))
+    reach_by = {key: ReachTable(rows) for key, rows in by_table.items()}
+    encounter_loss = EncounterLoss([(e, room, lost, w) for _, _, r, w in pending if not r.pairs_only
+                                    for x, e, room, lost in r.potion_fights if x in owner])
+    for key, mine, r, w in pending:
+        rt = reach_by[(*key, r.bracket)]  # lower Ascensions have their own (PAIR_BRACKETS)
+        expected = {i: rt.at(r.floors.get(i, 1)) for i in mine}
+        pair_stats[key].add(mine, r.win, w, expected)
+        if r.pairs_only:
+            continue
+        stats[key].add(mine, r.win, w, expected, pairs=False)
+        stats[key].add_act1(mine, r, w, expected)
+        stats[key].add_upgrades(mine, r, w, expected, rt)
+        stats[key].add_choices(r, w, rt, encounter_loss, catalog)
+    del pending
+
+    # Changed items without enough runs since the patch need previous-patch data, even when the
+    # newest version alone has enough runs overall. Read the previous version just for those.
+    def lacking() -> set[str]:
+        return {i for i in carry for (char, _), s in stats.items()
+                if owner.get(i, "") in ("", char) and s.items.get(i, (0, 0, 0))[0] < MIN_CURRENT_RUNS}
+    if lacking() and not read_previous and not args.dump:
+        older = [(v, info, w) for v, info, w in sources[1:]]
+        if args.no_topup or not older:
+            print(f"  note: {len(lacking())} changed items lack data since the patch; "
+                  f"previous-patch data skipped ({'--no-topup' if args.no_topup else 'no older version'})")
+        else:
+            v, info, w = older[0]
+            path = download_file(info["url"], CACHE / f"runs-{v}.jsonl.gz", info.get("sha256"))
+            old_catalog = catalog_version_for(v, catalog_versions)
+            runs, _ = vanilla(load_runs(path, args.max_runs)[0], old_catalog)
+            runs = [r for r in runs if not r.pairs_only]
+            add_previous(runs, w, old_catalog)
+            print(f"  {v}: read for previous-patch data of {len(lacking())} changed items")
+
+    for r, weight, items in previous_runs:
+        key = (r.char, r.party)
+        rt = reach_by.get((*key, r.bracket))
+        if rt is None:
+            continue
+        for i in r.items & items:
+            s = previous[key][i]
+            s[0] += weight * r.weight
+            s[1] += weight * r.weight if r.win else 0.0
+            s[2] += weight * r.weight * rt.at(r.floors.get(i, 1))
+
+    characters = {}
+    for (char, party), s in sorted(stats.items()):
+        table = characters.setdefault(char, {})[party] = s.finish(no_pair)
+        if (char, party) in pair_stats:
+            table["pairs"] = pair_stats[(char, party)].finish(no_pair, linked)["pairs"]
+        prev = previous.get((char, party), {})
+        table["previous_items"] = {i: [round(n, 1), round(w, 1), round(e, 1)] for i, (n, w, e) in sorted(prev.items()) if n > 0}
+        print(f"  {char:12} {party:5}: {table['runs']:7,.0f} runs, baseline {table['baseline']:.1%}, "
+              f"{len(table['pairs'])} items with combos, {len(table['events'])} event options, "
+              f"{len(table['potions'])} potions")
+
+    guide = enchant_guide([t for parties in characters.values() for t in parties.values()],
+                          fetch_catalog(build_catalog, "cards"))
+
+    # Compact cross-character runs: item ids -> indexes into one shared list.
+    index: dict[str, int] = {}
+    compact = []
+    for char, party, win, weight, items in cross_runs:
+        compact.append([char, party, int(win), weight, [index.setdefault(i, len(index)) for i in items]])
+
+    result = {
+        "schema": SCHEMA,
+        "enchant_guide": guide,
+        "status": "wip",
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "game_version": version,
+        "sources": source_info,
+        # Newest patch: how each changed card/relic changed. The mod uses this with
+        # previous_items and min_current_runs to show A* and a note.
+        "patch": {"version": build_catalog, "previous": prev_catalog, "changes": patch},
+        "settings": {
+            "brackets": {f"{m}:A{a}": w for (m, a), w in sorted(BRACKETS.items())},
+            "shrink_item": SHRINK_ITEM, "shrink_pair": SHRINK_PAIR, "min_pair_runs": MIN_PAIR_RUNS, "min_z_linked": MIN_Z_LINKED, "always_together": ALWAYS_TOGETHER,
+            "min_combo": MIN_COMBO, "min_z": MIN_Z, "top_partners": TOP_PARTNERS, "version_weights": VERSION_WEIGHTS,
+            "abandoned_weight": ABANDONED_WEIGHT, "reroll_weight_solo": REROLL_WEIGHT_SOLO,
+            "reroll_weight_multi": REROLL_WEIGHT_MULTI,
+            "reroll_after_first_combat": sorted(REROLL_AFTER_FIRST_COMBAT),
+            "min_current_runs": MIN_CURRENT_RUNS, "uses_previous": sorted(USES_PREVIOUS),
+            "shrink_encounter": SHRINK_ENCOUNTER,
+        },
+        "characters": characters,
+        "cross_items": list(index),
+        "cross_runs": compact,
+    }
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(args.out, "wt", encoding="utf-8") as f:
+        json.dump(result, f, separators=(",", ":"))
+    print(f"wrote {args.out} ({args.out.stat().st_size / 1e6:.1f} MB, {len(compact):,} cross-character runs) "
+          f"in {time.time() - t0:.0f}s")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

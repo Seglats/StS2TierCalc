@@ -1,0 +1,85 @@
+# Builds the tier data (build_combos.py) and the enemy data (build_enemies.py) and
+# publishes them as assets of the "data" release, where the mod downloads them from
+# (RemoteData.cs in the mod repository). Card/relic history changes are committed back.
+#
+# No secrets beyond the built-in GITHUB_TOKEN: the data comes from public Spire Codex run dumps and
+# the public Slay the Spire Wiki API.
+name: Build tier data
+
+on:
+  schedule:
+    - cron: "17 5 * * *"   # daily, 05:17 UTC
+  workflow_dispatch:
+    inputs:
+      args:
+        description: "Extra arguments for build_combos.py (e.g. --version v0.115.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write   # commit history/, upload release assets
+
+concurrency:
+  group: build-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Run dumps (~1.3 GB) and parsed runs: restored from the last run so unchanged dumps aren't
+      # downloaded from Spire Codex again (build_combos.py checks each against the manifest hash).
+      - name: Restore download cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: data-cache-${{ github.run_id }}
+          restore-keys: data-cache-
+
+      - name: Build tier data
+        env:
+          ARGS: ${{ github.event.inputs.args }}   # via env, not pasted into the script
+        run: python3 build_combos.py $ARGS
+
+      - name: Build enemy data
+        run: python3 build_enemies.py
+
+      - name: Check output
+        run: |
+          python3 - <<'EOF'
+          import gzip, json
+          d = json.load(gzip.open("out/combos.json.gz"))
+          assert d["characters"], "no character tables"
+          e = json.load(gzip.open("out/enemies.json.gz"))
+          assert e["enemies"], "no enemies"
+          print(f"tier data for {d['game_version']}: {len(d['characters'])} characters; {len(e['enemies'])} enemies")
+          EOF
+
+      - name: Commit card/relic history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add history
+          if git diff --cached --quiet; then
+            echo "history unchanged"
+          else
+            git commit -m "Update card/relic history"
+            git push
+          fi
+
+      - name: Publish to the "data" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view data >/dev/null 2>&1; then
+            gh release create data --title "Tier data" --latest=false \
+              --notes "Data files for the codexTiers mod, rebuilt daily by the Build tier data workflow. The mod downloads them itself; no need to install these by hand."
+          fi
+          gh release upload data out/combos.json.gz out/enemies.json.gz --clobber
