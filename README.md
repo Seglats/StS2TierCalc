@@ -26,6 +26,7 @@ python3 build_combos.py --max-runs 5000       # quick test
 python3 build_combos.py --no-topup            # newest version only, no older top-up
 python3 build_history.py                      # only update the card/relic history
 python3 build_history.py --rebuild            # rebuild the history from every version
+python3 build_picks.py                        # what strong players pick (out/picks.json.gz)
 ```
 
 - Needs only Python 3.10+, with no extra packages.
@@ -270,6 +271,50 @@ sources help when a payoff is also held. Not used for tiers or tips: a class's c
 main build works rather than pointing out a combo. Notable non-results: self-damage, Strength +
 multi-hit, Strikes, Sly/discard, Doom and Souls did not get better with more sources. Card removal is
 not measured yet (shop/event removals aren't items).
+
+## Picked vs skipped (`offered_picked` / `offered_skipped`)
+
+Every card offered in a card reward, once per run: taken (at the floor taken) or skipped (first
+offer), each compared with runs reaching that floor. "Picked vs everyone" flatters cards offered to
+runs already doing well: Ironclad Demon Form +11.8 points when taken, but +10.8 when skipped, so
+taking it is worth ~+1. The mod ranks cards on half their result vs everyone and half taken minus
+skipped (shrunk toward the first with 100 virtual runs, so rarely offered cards keep their usual
+tier), and shows both in the tooltip. Low pick rates (Havoc 7%) mean the players who take it chose
+it for their deck, which this can't fully separate.
+
+## Strong players (`build_picks.py`, `out/picks.json.gz`)
+
+Spire Codex groups A10 runs by the player's lifetime win rate (30%+, 50%+, 75%+, 5+ claimed runs).
+Our run export has no player ids, so we can't build those groups; `build_picks.py` reads Spire
+Codex's own tables instead (`/api/runs/metrics/{cards,relics}?bracket=solo:wr75&character=...`, about
+60 small requests a day) and keeps only how often each card/relic was **taken when offered**, per
+group and character, with all A10 players as the reference. One table per group in a separate file,
+so a failed download never blocks the main build.
+
+Win rates in those groups are too thin to grade with (wr75 Ironclad: 541 runs, 161 of 230 cards C),
+but pick rates are clear: strong Ironclads take Burning Pact, Feel No Pain and Dark Embrace more often
+than A10 players overall, and Molten Fist, Perfected Strike and Bludgeon less (Demon Form: 24% vs 27%).
+The mod compares each group's pick rate with the reference in log-odds (each group shrunk with 30
+virtual offers at the reference rate, rates clamped to 5-95% so 0% vs 1% isn't a gap), weights
+75%+ ×4, 50%+ ×3, 30%+ ×2, and shifts the card's win rate by 0.04 per log-odds, capped at ±4 points.
+The shift is part of every card's ranking score, so tiers stay balanced, and the tooltip shows the
+pick rates.
+
+## Potions players keep (`potion_guide`)
+
+Run files list potions taken, bought, used and thrown away per floor, so each player's belt is
+rebuilt floor by floor (potions made by cards, relics or events aren't listed, so they're missing).
+All characters, A8+:
+
+- `elo`: when a player throws a potion away and takes another on the same floor, the new one beat
+  the old one. Bradley-Terry ratings as Elo (0 = average; 5 virtual games against an average potion
+  each): Fairy in a Bottle, Orobic Acid and Power Potion are kept, Speed Potion, Stable Serum and
+  Flex Potion thrown away. It agrees with how often each is thrown away (2-5% vs 20-32%). The mod
+  shifts every potion's score by 0.7 points per 100 Elo (pulled toward 0 with 50 virtual swaps,
+  capped at ±4), since taken-vs-expected win rates of potions are noisy.
+- `rooms`: per room type, fights entered holding the potion and fights it was used in. The mod's
+  tip says whether players use it freely or save it (Mazaleth's Gift: 2% of normal fights, 65% of
+  bosses). How long a potion is held hardly differs between potions (3-5 floors), so it isn't used.
 
 ## Upgrades (`upgraded` / `not_upgraded`)
 

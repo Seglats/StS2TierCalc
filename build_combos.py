@@ -336,6 +336,41 @@ def card_trait_map(cards: list[dict]) -> dict[str, dict[str, str]]:
     return {"CARD." + c["id"]: card_traits(c) for c in cards if c.get("type") in ("Attack", "Skill", "Power")}
 
 
+# Potions players keep over others: Bradley-Terry ratings (as Elo) from "took X, threw away Y on the
+# same floor", every potion also playing POTION_PRIOR_GAMES virtual games (half won) against an
+# average potion so rarely swapped potions stay near 0.
+POTION_PRIOR_GAMES = 5
+
+
+def potion_guide(swaps: dict[tuple[str, str], float], rooms: dict[str, dict[str, list[float]]]) -> dict:
+    """Replace ratings and where potions get used (all characters, A8+).
+
+    elo:   potion -> [rating (0 = average, +400 = kept over an average potion 10 to 1), swaps]
+    rooms: potion -> {room type: [fights entered holding it, fights it was used in]}
+    """
+    wins: dict[str, float] = defaultdict(float)
+    games: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    for (w, l), n in swaps.items():
+        wins[w] += n
+        games[w][l] += n
+        games[l][w] += n
+    items = sorted(games)
+    strength = {i: 1.0 for i in items}
+    for _ in range(500):
+        new = {}
+        for i in items:
+            den = sum(n / (strength[i] + strength[j]) for j, n in games[i].items())
+            den += POTION_PRIOR_GAMES / (strength[i] + 1)
+            new[i] = (wins[i] + POTION_PRIOR_GAMES / 2) / den
+        mean = math.exp(sum(math.log(v) for v in new.values()) / max(1, len(new)))
+        strength = {i: v / mean for i, v in new.items()}
+    return {
+        "elo": {i: [round(400 * math.log10(strength[i]), 1), round(sum(games[i].values()), 1)] for i in items},
+        "rooms": {p: {k: [round(h, 1), round(u, 1)] for k, (h, u) in sorted(by.items())}
+                  for p, by in sorted(rooms.items())},
+    }
+
+
 def enchant_guide(tables: list[dict], cards: list[dict],
                   older: list[tuple[dict, dict, set, float]] = ()) -> dict:
     """older: (enchants, that version's card traits, cards changed since, weight) per history version."""
@@ -396,6 +431,12 @@ class PlayerRun(NamedTuple):
     # card id -> floor it was upgraded on (or added on, if it came upgraded), for cards that are
     # upgraded in the final deck (any copy); the other cards in `floors` were not upgraded
     upgraded: tuple = ()
+    # (card id, floor, picked) for each card offered in a card reward (picked: the one taken)
+    offers: tuple = ()
+    # (potion taken, potion thrown away) on the same floor: the player chose the first over the second
+    potion_swaps: tuple = ()
+    # (potion id, room type, used) for each potion held entering a fight (tracked from rewards and shops)
+    potion_rooms: tuple = ()
 
 
 def option_key(title_key: str) -> str:
@@ -405,7 +446,10 @@ def option_key(title_key: str) -> str:
 
 def walk_points(run: dict, lost_run: bool) -> dict:
     """Event options, potion picks, potion uses, Ancient relics, enchanted and upgraded cards per player id."""
-    out: dict = defaultdict(lambda: ([], [], [], [], [], []))
+    out: dict = defaultdict(lambda: ([], [], [], [], [], [], [], [], []))
+    # Each player's potion belt, from potions taken from rewards and bought, minus used and thrown
+    # away. Potions made by cards, relics or events aren't in the run file, so they are missing.
+    belts: dict = defaultdict(list)
     points = [p for act in run.get("map_point_history") or [] for p in act]
     for i, point in enumerate(points):
         floor = i + 1
@@ -415,7 +459,24 @@ def walk_points(run: dict, lost_run: bool) -> dict:
         # The fight was lost if the run ended in it (abandoned runs excluded: nobody died).
         lost = combat and lost_run and i == len(points) - 1
         for ps in point.get("player_stats") or []:
-            events, potions, fights, ancients, enchants, upgrades = out[ps.get("player_id")]
+            events, potions, fights, ancients, enchants, upgrades, offers, swaps, rooms = out[ps.get("player_id")]
+            belt = belts[ps.get("player_id")]
+            used = [x for x in ps.get("potion_used") or [] if x]
+            if combat:
+                for x in sorted(set(belt)):
+                    rooms.append((x, room_type, x in used))
+            for x in used:
+                if x in belt:
+                    belt.remove(x)
+            dropped = []
+            for x in ps.get("potion_discarded") or []:
+                if x in belt:
+                    belt.remove(x)
+                    dropped.append(x)
+            gained = [c["choice"] for c in ps.get("potion_choices") or [] if c.get("was_picked") and c.get("choice")]
+            gained += [x for x in ps.get("bought_potions") or [] if x]
+            swaps.extend((g, d) for g in gained for d in dropped if g != d)
+            belt.extend(gained)
             for c in ps.get("upgraded_cards") or []:
                 if isinstance(c, str):
                     upgrades.append((c, floor))
@@ -430,6 +491,8 @@ def walk_points(run: dict, lost_run: bool) -> dict:
             # Cards that come enchanted (Silken Tress's Glam rewards, ...) count like enchanting one.
             for c in ps.get("card_choices") or []:
                 card = c.get("card") or {}
+                if card.get("id"):
+                    offers.append((card["id"], floor, bool(c.get("was_picked"))))
                 ench = (card.get("enchantment") or {}).get("id")
                 if c.get("was_picked") and ench and card.get("id"):
                     enchants.append((f"{ench}|{card['id']}", floor))
@@ -437,11 +500,7 @@ def walk_points(run: dict, lost_run: bool) -> dict:
                 key = (c.get("title") or {}).get("key")
                 if key and ".options." in key:
                     events.append((option_key(key), floor))
-            for c in ps.get("potion_choices") or []:
-                if c.get("was_picked") and c.get("choice"):
-                    potions.append((c["choice"], floor))
-            for x in ps.get("bought_potions") or []:
-                potions.append((x, floor))
+            potions.extend((x, floor) for x in gained)
             if combat:
                 for x in ps.get("potion_used") or []:
                     fights.append((x, room.get("model_id") or "", room_type, lost))
@@ -512,7 +571,7 @@ def read_runs(path: Path, limit: int | None, info: ReadStats):
                         info.late_rerolls += reroll and combats == 1
                         if weight <= 0:
                             continue
-                    events, potions, fights, ancients, enchants, upgrades = per_player.get(p.get("id"), ((), (), (), (), (), ()))
+                    events, potions, fights, ancients, enchants, upgrades, offers, swaps, rooms = per_player.get(p.get("id"), ((),) * 9)
                     upgraded: dict[str, int] = {}
                     for x in p.get("deck") or []:
                         if "id" in x and (x.get("current_upgrade_level") or 0) > 0:
@@ -523,7 +582,8 @@ def read_runs(path: Path, limit: int | None, info: ReadStats):
                     yield PlayerRun(char, "solo" if solo else "multi", win and not abandoned, frozenset(items),
                                     weight, floors, reached, bracket=bracket, pairs_only=pairs_only, events=tuple(events),
                                     potions=tuple(potions), potion_fights=tuple(fights), ancients=tuple(ancients),
-                                    act1_end=act1_end, enchants=tuple(enchants), upgraded=tuple(upgraded.items()))
+                                    act1_end=act1_end, enchants=tuple(enchants), upgraded=tuple(upgraded.items()),
+                                    offers=tuple(offers), potion_swaps=tuple(swaps), potion_rooms=tuple(rooms))
                     count += 1
                     if limit and count >= limit:
                         return
@@ -539,7 +599,7 @@ def read_runs(path: Path, limit: int | None, info: ReadStats):
 # in the cache are read in parallel, one process per file (threads would not help: JSON parsing holds
 # Python's global lock).
 
-PARSE_VERSION = 5  # bump whenever read_runs / walk_points change what they produce
+PARSE_VERSION = 7  # bump whenever read_runs / walk_points change what they produce
 
 
 def _parse_key(path: Path, limit: int | None) -> str:
@@ -645,6 +705,11 @@ class CharacterStats:
         self.ancients: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
         # Cards added to the deck in Act 1 only, for the Act 1 tier list (same [n, w, expected w]).
         self.items_act1: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        # Cards offered in a card reward, split by whether the player took it: [n, w, expected w at the
+        # offer floor]. Taken minus skipped is what taking it is worth, among runs that had the same
+        # choice (picked vs everyone flatters cards offered to runs already doing well: Demon Form).
+        self.offered_picked: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        self.offered_skipped: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
         # Cards upgraded in the final deck (expected at the floor upgraded on) and not upgraded.
         self.upgraded: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
         self.not_upgraded: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
@@ -693,6 +758,20 @@ class CharacterStats:
             if key.partition("|")[2] in catalog.owner:
                 s = self.enchants[key]
                 s[0] += weight; s[1] += w; s[2] += weight * reach.at(floor)
+
+    def add_offers(self, r: "PlayerRun", weight: float, reach: "ReachTable", skip: set[str], owner: dict) -> None:
+        """Each offered card once per run: taken (at the floor taken) or else skipped (first offer)."""
+        w = weight if r.win else 0.0
+        first: dict[str, tuple[int, bool]] = {}
+        for card, floor, picked in r.offers:
+            if card in skip or owner.get(card, "") not in ("", r.char):
+                continue
+            prev = first.get(card)
+            if prev is None or (picked and not prev[1]):
+                first[card] = (floor, picked)
+        for card, (floor, picked) in first.items():
+            s = (self.offered_picked if picked else self.offered_skipped)[card]
+            s[0] += weight; s[1] += w; s[2] += weight * reach.at(floor)
 
     def add_upgrades(self, items: list[str], r: "PlayerRun", weight: float, expected: dict[str, float], reach) -> None:
         """Each card of the final deck, split by whether it ended upgraded."""
@@ -836,6 +915,8 @@ class CharacterStats:
             "potions": triples(self.potions),
             "ancients": triples(self.ancients),
             "items_act1": triples(self.items_act1),
+            "offered_picked": triples(self.offered_picked),
+            "offered_skipped": triples(self.offered_skipped),
             "upgraded": triples(self.upgraded),
             "not_upgraded": triples(self.not_upgraded),
             "enchants": triples(self.enchants),
@@ -970,7 +1051,7 @@ def main() -> int:
 
     # Runs are collected first and counted after, because each item's expected win chance needs
     # the win chance by floor reached of all runs in its table (ReachTable).
-    pending: list[tuple[tuple[str, str], list[str], PlayerRun, float]] = []
+    pending: list[tuple[tuple[str, str], list[str], PlayerRun, float, set]] = []  # last: changed since
 
     stats: dict[tuple[str, str], CharacterStats] = defaultdict(CharacterStats)  # (character, party)
     # Combos come from their own stats: the tier runs plus lower-Ascension runs (PAIR_BRACKETS).
@@ -1005,7 +1086,7 @@ def main() -> int:
         for r in runs + pair_runs:
             items = r.items - changed if changed else r.items
             mine = sorted(i for i in items if owner.get(i, "") in ("", r.char))
-            pending.append(((r.char, r.party), mine, r, weight * r.weight))
+            pending.append(((r.char, r.party), mine, r, weight * r.weight, changed))
             if r.pairs_only:
                 continue
             if len(mine) != len(items):  # has another character's card/relic
@@ -1024,12 +1105,14 @@ def main() -> int:
 
     # Win chance by floor reached, per table AND difficulty: each run is compared with its own bracket.
     by_table: dict[tuple, list[tuple[float, bool, int]]] = defaultdict(list)
-    for key, _, r, w in pending:
+    for key, _, r, w, _ in pending:
         by_table[(*key, r.bracket)].append((w, r.win, r.reached))
     reach_by = {key: ReachTable(rows) for key, rows in by_table.items()}
-    encounter_loss = EncounterLoss([(e, room, lost, w) for _, _, r, w in pending if not r.pairs_only
+    encounter_loss = EncounterLoss([(e, room, lost, w) for _, _, r, w, _ in pending if not r.pairs_only
                                     for x, e, room, lost in r.potion_fights if x in owner])
-    for key, mine, r, w in pending:
+    potion_swaps: dict[tuple[str, str], float] = defaultdict(float)
+    potion_rooms: dict[str, dict[str, list[float]]] = defaultdict(dict)
+    for key, mine, r, w, changed_since in pending:
         rt = reach_by[(*key, r.bracket)]  # lower Ascensions have their own (PAIR_BRACKETS)
         expected = {i: rt.at(r.floors.get(i, 1)) for i in mine}
         pair_stats[key].add(mine, r.win, w, expected)
@@ -1043,6 +1126,13 @@ def main() -> int:
         stats[key].add_act1(mine, r, w, expected)
         stats[key].add_upgrades(mine, r, w, expected, rt)
         stats[key].add_choices(r, w, rt, encounter_loss, catalog)
+        stats[key].add_offers(r, w, rt, changed_since, owner)
+        for x in r.potion_swaps:
+            potion_swaps[x] += w
+        for x, room_type, used in r.potion_rooms:
+            acc = potion_rooms[x].setdefault(room_type, [0.0, 0.0])
+            acc[0] += w
+            acc[1] += w * used
     del pending
 
     # Changed items without enough runs since the patch need previous-patch data, even when the
@@ -1174,6 +1264,7 @@ def main() -> int:
     result = {
         "schema": SCHEMA,
         "enchant_guide": guide,
+        "potion_guide": potion_guide(potion_swaps, potion_rooms),
         "status": "wip",
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "game_version": version,

@@ -56,6 +56,12 @@ jobs:
       - name: Build enemy data
         run: python3 build_enemies.py
 
+      # Pick rates of strong players, from Spire Codex's own tables (about 60 small requests). A failed
+      # download only leaves the previous picks.json.gz in the release, so it doesn't stop the build.
+      - name: Build strong-player picks
+        continue-on-error: true
+        run: python3 build_picks.py
+
       - name: Check output
         run: |
           python3 - <<'EOF'
@@ -87,4 +93,6 @@ jobs:
             gh release create data --title "Tier data" --latest=false \
               --notes "Data files for the codexTiers mod, rebuilt daily by the Build tier data workflow. The mod downloads them itself; no need to install these by hand."
           fi
-          gh release upload data out/combos.json.gz out/enemies.json.gz --clobber
+          files="out/combos.json.gz out/enemies.json.gz"
+          [ -f out/picks.json.gz ] && files="$files out/picks.json.gz"
+          gh release upload data $files --clobber
