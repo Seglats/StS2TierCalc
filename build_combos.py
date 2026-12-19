@@ -37,6 +37,7 @@ compute those on demand.
 from __future__ import annotations
 
 import argparse
+import bisect
 import gzip
 import hashlib
 import json
@@ -373,6 +374,153 @@ def card_sources(gains: dict[str, dict[str, int]]) -> dict[str, str]:
     return out
 
 
+# Count combos: cards and relics that do better (or worse) the more cards of a kind the deck has:
+# Mummified Hand and Powers, Perfected Strike and Strikes. Pairs can't show it (no single Power is
+# Mummified Hand's partner), so for every item and every kind we measure how its runs' wins change
+# with the number of cards of that kind held when the item was added, against runs that held as many
+# at the same floor (any run, with or without the item). That compares like with like: decks gain
+# cards of every kind as a run goes on, and longer runs win more.
+# Every item is tested. Card text is only a guide, as with linked pairs: an item whose text names the
+# kind ("Whenever you play a Power") needs less evidence (MIN_Z_COUNT_LINKED) than one whose text
+# doesn't (MIN_Z_COUNT: ~2,000 tests, so about one false hit).
+# All characters are pooled (a relic works the same for each), each against its own reference.
+# Counts are copies in the deck as it was when the item was added (five Strikes count five; cards
+# removed or transformed later still count before that), not counting cards added on that floor.
+COUNT_TYPES = ("Power", "Attack", "Skill", "Strike")  # card types, and cards containing "Strike"
+COUNT_CAP = {"Power": 6, "Attack": 20, "Skill": 20, "Strike": 10}  # counts above this are binned together
+COUNT_CAP_OTHER = 40        # and the rest of the deck above this
+ALL_CARDS = "*"             # every card, for the deck's size
+COUNT_FLOOR_BIN = 6         # reference floors are binned in steps of this many floors
+MIN_COUNT_RUNS = 100        # an item needs this many (weighted) runs
+MIN_Z_COUNT = 3.5           # and its slope this many standard errors from zero
+MIN_Z_COUNT_LINKED = 2.0    # or this many, if its text names the kind
+MIN_COUNT_SPREAD = 0.5      # counts among its runs must spread this much (standard deviation, cards)
+SHRINK_COUNT = 200.0        # the slope is shrunk toward zero as if this many runs showed none
+
+
+def _count_pattern(t: str) -> "re.Pattern":
+    if t == "Strike":
+        return re.compile(r"containing “Strike”")
+    return re.compile(rf"\b(play(ed|ing)?|Play) (an? |\d+ |\d+th |X |your first |the first )?{t}s?\b"
+                      rf"|\b{t}s? (in your|you play|played|cost)|for each {t}\b|\b{t}s (deal|gain)")
+
+
+def count_items(cards: list[dict], relics: list[dict], no_pair: set[str]) -> tuple[dict[str, str], dict[str, set[str]]]:
+    """Items count combos are measured for (not starters, curses or statuses) with their sort ("RELIC Event",
+    "CARD Rare": each is compared with the average of its sort), and the kinds each one's text names."""
+    pats = {t: _count_pattern(t) for t in COUNT_TYPES}
+    measured, links = {}, {}
+    for prefix, entries in (("CARD.", cards), ("RELIC.", relics)):
+        for x in entries:
+            key = prefix + x["id"]
+            if key in no_pair or x.get("rarity_key") in mechanics.SKIP_RARITIES:
+                continue
+            measured[key] = f"{prefix[:-1]} {x.get('rarity_key')}"
+            d = mechanics.clean(x.get("description"))
+            types = {t for t, p in pats.items() if p.search(d)}
+            if types:
+                links[key] = types
+    return measured, links
+
+
+class CountCombos:
+    def __init__(self, card_kinds: dict[str, tuple[str, ...]], measured: dict[str, str], links: dict[str, set[str]]) -> None:
+        self.card_kinds, self.measured, self.links = card_kinds, measured, links
+        # (table, floor bin, kind, count) -> [runs, wins]: every run, at every other floor it reached
+        self.ref: dict[tuple, list[float]] = defaultdict(lambda: [0.0, 0.0])
+        # (item, kind, table, floor bin, count) -> [runs, wins]: runs that added the item then
+        self.cells: dict[tuple, list[float]] = defaultdict(lambda: [0.0, 0.0])
+
+    def add(self, key: tuple[str, str], r: "PlayerRun", weight: float, mine: list[str]) -> None:
+        # The deck as held entering floor f: copies added before f that hadn't left before f.
+        # The starting deck (added on floor 1) is held on floor 1 too. ALL is every card, for deck size.
+        kinds = (*COUNT_TYPES, ALL_CARDS)
+        added: dict[str, list[int]] = {t: [] for t in kinds}
+        left: dict[str, list[int]] = {t: [] for t in kinds}
+        own: dict[str, list[tuple[int, int, str]]] = defaultdict(list)  # item -> its copies (added, left, kind)
+        for i, a, e in r.copies:
+            for t in (*self.card_kinds.get(i, ()), ALL_CARDS):
+                added[t].append(a)
+                left[t].append(e)
+                own[i].append((a, e, t))
+        for t in kinds:
+            added[t].sort()
+            left[t].sort()
+
+        def held(t: str, f: int) -> int:
+            f = max(f, 2)
+            return bisect.bisect_left(added[t], f) - bisect.bisect_left(left[t], f)
+
+        w = weight if r.win else 0.0
+        for f in range(1, r.reached + 1, 2):
+            for t in COUNT_TYPES:
+                s = self.ref[(key, f // COUNT_FLOOR_BIN, t, min(held(t, f), COUNT_CAP[t]))]
+                s[0] += weight; s[1] += w
+        for i in mine:
+            if i not in self.measured:
+                continue
+            f = r.floors.get(i, 1)
+            mine_held = lambda t: held(t, f) - sum(1 for a, e, k in own.get(i, ()) if k == t and a < max(f, 2) <= e)  # noqa: E731
+            deck = mine_held(ALL_CARDS)
+            for t in COUNT_TYPES:
+                c = mine_held(t)
+                other = min(deck - c, COUNT_CAP_OTHER)
+                s = self.cells[(i, t, key, f // COUNT_FLOOR_BIN, min(c, COUNT_CAP[t]), other)]
+                s[0] += weight; s[1] += w
+
+    def finish(self) -> dict[str, list]:
+        """item -> [[kind, log-odds per card, average count when added, runs, text names it 1/0], ...].
+
+        The slope is for the kind's count with the rest of the deck held fixed (a two-variable fit with
+        the other cards' count): one card matters less in a big deck, which isn't about its kind."""
+        acc: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0.0] * 10)
+        for (i, t, key, fb, c, o), (n, w) in self.cells.items():
+            rn, rw = self.ref.get((key, fb, t, c), (0.0, 0.0))
+            e = (rw + 1) / (rn + 2)
+            r = w - n * e
+            a = acc[(i, t)]  # n, Σc, Σo, Σc², Σo², Σco, Σr, Σrc, Σro, Σvar
+            a[0] += n; a[1] += n * c; a[2] += n * o; a[3] += n * c * c; a[4] += n * o * o; a[5] += n * c * o
+            a[6] += r; a[7] += r * c; a[8] += r * o; a[9] += n * e * (1 - e)
+        def fit(n, sc, so, scc, soo, sco, sr, src, sro, sv):
+            cc, oo, co = scc - sc * sc / n, soo - so * so / n, sco - sc * so / n
+            rc, ro = src - sc * sr / n, sro - so * sr / n
+            det = cc * oo - co * co
+            if det <= 0 or oo <= 0:
+                return None
+            return (rc * oo - ro * co) / det, det / oo  # slope, spread of the count the other cards don't explain
+
+        # The average relic (and the average card) also shows a slope: decks with more Powers reach
+        # more elites and chests. Each item is compared with the average of its own sort: relics and
+        # cards of its rarity (Ancient and Event relics come on other floors than elite relics).
+        pooled: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0.0] * 10)
+        for (i, t), a in acc.items():
+            p = pooled[(self.measured[i], t)]
+            for k in range(10):
+                p[k] += a[k]
+        average = {k: (fit(*p) or (0.0, 0.0))[0] for k, p in pooled.items()}
+        print("count combos: average slope per card " + ", ".join(
+            f"{sort.lower()} x {t} {v * 100:+.2f}pp" for (sort, t), v in sorted(average.items()) if t == "Power"))
+
+        out: dict[str, list] = defaultdict(list)
+        for (i, t), (n, sc, so, scc, soo, sco, sr, src, sro, sv) in sorted(acc.items()):
+            if n < MIN_COUNT_RUNS:
+                continue
+            f = fit(n, sc, so, scc, soo, sco, sr, src, sro, sv)
+            if f is None or f[1] < MIN_COUNT_SPREAD ** 2 * n:
+                continue
+            var = sv / n
+            det_over_oo = f[1]
+            # win chance per extra card of the kind, beyond the reference and the average item of its sort
+            slope = f[0] - average[(self.measured[i], t)]
+            z = slope / math.sqrt(var / det_over_oo)
+            linked = t in self.links.get(i, ())
+            if abs(z) < (MIN_Z_COUNT_LINKED if linked else MIN_Z_COUNT):
+                continue
+            per_card = slope / var * n / (n + SHRINK_COUNT)  # in log-odds, shrunk
+            out[i].append([t, round(per_card, 4), round(sc / n, 2), round(n), int(linked)])
+        return dict(out)
+
+
 def potion_guide(swaps: dict[tuple[str, str], float], rooms: dict[str, dict[str, list[float]]]) -> dict:
     """Replace ratings and where potions get used (all characters, A8+).
 
@@ -443,6 +591,9 @@ def enchant_guide(tables: list[dict], cards: list[dict],
 
 # ---------------------------------------------------------------- reading runs
 
+NEVER_LEFT = 10_000  # `copies` floor for cards still in the final deck
+
+
 class PlayerRun(NamedTuple):
     char: str
     party: str            # "solo" or "multi"
@@ -470,6 +621,9 @@ class PlayerRun(NamedTuple):
     potion_rooms: tuple = ()
     # (card id, event option key) for each card gained on a floor where an event option was picked
     event_cards: tuple = ()
+    # (card id, floor added, floor it left the deck or NEVER_LEFT) for every card copy the deck ever held:
+    # the final deck plus cards removed or transformed (`floors` has each final-deck id once)
+    copies: tuple = ()
 
 
 def option_key(title_key: str) -> str:
@@ -479,7 +633,7 @@ def option_key(title_key: str) -> str:
 
 def walk_points(run: dict, lost_run: bool) -> dict:
     """Event options, potion picks, potion uses, Ancient relics, enchanted and upgraded cards per player id."""
-    out: dict = defaultdict(lambda: ([], [], [], [], [], [], [], [], [], []))
+    out: dict = defaultdict(lambda: ([], [], [], [], [], [], [], [], [], [], []))
     # Each player's potion belt, from potions taken from rewards and bought, minus used and thrown
     # away. Potions made by cards, relics or events aren't in the run file, so they are missing.
     belts: dict = defaultdict(list)
@@ -492,7 +646,15 @@ def walk_points(run: dict, lost_run: bool) -> dict:
         # The fight was lost if the run ended in it (abandoned runs excluded: nobody died).
         lost = combat and lost_run and i == len(points) - 1
         for ps in point.get("player_stats") or []:
-            events, potions, fights, ancients, enchants, upgrades, offers, swaps, rooms, event_cards = out[ps.get("player_id")]
+            events, potions, fights, ancients, enchants, upgrades, offers, swaps, rooms, event_cards, gone = out[ps.get("player_id")]
+            # Cards that left the deck (removed, or transformed into another): (id, floor added, floor left).
+            for c in ps.get("cards_removed") or []:
+                if isinstance(c, dict) and c.get("id"):
+                    gone.append((c["id"], c.get("floor_added_to_deck") or 1, floor))
+            for c in ps.get("cards_transformed") or []:
+                orig = (c or {}).get("original_card") or {}
+                if orig.get("id"):
+                    gone.append((orig["id"], orig.get("floor_added_to_deck") or 1, floor))
             belt = belts[ps.get("player_id")]
             used = [x for x in ps.get("potion_used") or [] if x]
             if combat:
@@ -610,7 +772,7 @@ def read_runs(path: Path, limit: int | None, info: ReadStats):
                         info.late_rerolls += reroll and combats == 1
                         if weight <= 0:
                             continue
-                    events, potions, fights, ancients, enchants, upgrades, offers, swaps, rooms, event_cards = per_player.get(p.get("id"), ((),) * 10)
+                    events, potions, fights, ancients, enchants, upgrades, offers, swaps, rooms, event_cards, gone = per_player.get(p.get("id"), ((),) * 11)
                     upgraded: dict[str, int] = {}
                     for x in p.get("deck") or []:
                         if "id" in x and (x.get("current_upgrade_level") or 0) > 0:
@@ -623,7 +785,9 @@ def read_runs(path: Path, limit: int | None, info: ReadStats):
                                     potions=tuple(potions), potion_fights=tuple(fights), ancients=tuple(ancients),
                                     act1_end=act1_end, enchants=tuple(enchants), upgraded=tuple(upgraded.items()),
                                     offers=tuple(offers), potion_swaps=tuple(swaps), potion_rooms=tuple(rooms),
-                                    event_cards=tuple(event_cards))
+                                    event_cards=tuple(event_cards),
+                                    copies=tuple((x["id"], x.get("floor_added_to_deck") or 1, NEVER_LEFT)
+                                                 for x in p.get("deck") or [] if "id" in x) + tuple(gone))
                     count += 1
                     if limit and count >= limit:
                         return
@@ -639,7 +803,7 @@ def read_runs(path: Path, limit: int | None, info: ReadStats):
 # in the cache are read in parallel, one process per file (threads would not help: JSON parsing holds
 # Python's global lock).
 
-PARSE_VERSION = 8  # bump whenever read_runs / walk_points change what they produce
+PARSE_VERSION = 10  # bump whenever read_runs / walk_points change what they produce
 
 
 def _parse_key(path: Path, limit: int | None) -> str:
@@ -1049,6 +1213,11 @@ def main() -> int:
     owner, official, no_pair = catalog.owner, catalog.characters, catalog.no_pair
     linked = mechanics.links(fetch_catalog(build_catalog, "cards"), fetch_catalog(build_catalog, "relics"))
     print(f"mechanics: {len(linked):,} source + payoff pairs linked by card text")
+    card_catalog = fetch_catalog(build_catalog, "cards")
+    measured, count_links = count_items(card_catalog, fetch_catalog(build_catalog, "relics"), no_pair)
+    count_combos = CountCombos({"CARD." + c["id"]: tuple(t for t in COUNT_TYPES if t == c.get("type") or t in (c.get("tags") or []))
+                                for c in card_catalog}, measured, count_links)
+    print(f"count combos: {len(measured)} items measured, {len(count_links)} name a kind of card")
     if build_catalog != catalog_version:
         print(f"catalog: no data for {catalog_version}, using {build_catalog}")
     print(f"catalog: {len(owner)} cards and relics, characters {', '.join(sorted(official))}")
@@ -1166,6 +1335,7 @@ def main() -> int:
             stats[key].add_enchants(r, w, rt, catalog)
             continue
         stats[key].add(mine, r.win, w, expected, pairs=False)
+        count_combos.add(key, r, w, mine)
         stats[key].add_act1(mine, r, w, expected)
         stats[key].add_upgrades(mine, r, w, expected, rt)
         stats[key].add_choices(r, w, rt, encounter_loss, catalog)
@@ -1309,6 +1479,7 @@ def main() -> int:
         "enchant_guide": guide,
         "potion_guide": potion_guide(potion_swaps, potion_rooms),
         "card_sources": card_sources(event_cards),
+        "count_combos": count_combos.finish(),
         "status": "wip",
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "game_version": version,

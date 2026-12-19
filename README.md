@@ -326,6 +326,37 @@ are nobody's source. The mod shows the option's tier on these cards, since the c
 option; curses keep their own tier (ranked among curses, never above A), and the starting curse
 (Ascender's Bane) gets none.
 
+## Count combos (`count_combos`)
+
+Some items do better the more cards of a kind the deck has: Mummified Hand and Game Piece with
+Powers, Perfected Strike and Strike Dummy with cards containing "Strike". No single card is their
+partner, so pairs miss them. For every card and relic (not starters, curses or statuses) and every
+kind (Powers, Attacks, Skills, Strike cards), runs that added the item are compared with runs that
+held as many cards of that kind at the same floor (with or without the item). The slope is the win
+chance per extra card beyond that. Counts are copies in the deck as it was entering the floor the
+item was added on: rebuilt from the final deck plus `cards_removed` and `cards_transformed`, so a
+Strike removed later still counts before that. Copies of the item itself are left out. Items whose
+runs all held about the same count (standard deviation under 0.5 cards, e.g. Neow relics on floor
+1) get no slope. All characters are pooled.
+
+Every item is tested; card text is only a guide, like linked pairs. An item whose text names the
+kind ("Whenever you play a Power") needs z >= 2; any other item needs z >= 3.5 (about 2,000 tests,
+so about one false hit). Slopes are shrunk toward zero as if 200 more runs showed none.
+
+The mod counts your deck's cards of that kind and shifts the item by slope x (your count - the
+average count when runs took it), at most 5 cards either way, as part of its synergy (same cap as
+pair combos). The tip says e.g. "Better with your 4 Powers: +2.1% (runs that took it had 1.9 then)".
+
+## Combos with what you hold (client)
+
+An offered item's combos and clashes with the cards and relics you hold shift its tier (capped at
+1.0 log-odds). Pair combos only count from Act 2 on: in Act 1 the deck isn't built yet, and a card
+taken to survive one fight shouldn't make every card that clashes with it an F. From Act 2 on,
+combos and clashes are each scaled by how many held cards point that way, n/(n + 2): one card counts
+a third, two half, four two thirds. A Power counts as two cards: it works every fight once
+played, so it says more about where the deck is going. Example (Silent multiplayer): Leading Strike with one Deadly
+Poison went from C to F in the shop; now -0.05 instead of -0.15, so C (D at full price).
+
 ## Upgrades (`upgraded` / `not_upgraded`)
 
 Per card, runs whose copy ended upgraded (expected rate at the floor it was upgraded on, from
