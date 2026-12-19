@@ -300,6 +300,20 @@ virtual offers at the reference rate, rates clamped to 5-95% so 0% vs 1% isn't a
 The shift is part of every card's ranking score, so tiers stay balanced, and the tooltip shows the
 pick rates.
 
+### High risk, high reward (`risk` in `picks.json.gz`)
+
+Items that do worse than average for players under 30% lifetime win rate (all A10 runs minus the
+30%+ group) but better than average for players above 50%: hard to use well. Lifts are each group's
+win rate with the item against the group's own, in log-odds, shrunk with 10 virtual average runs
+(raw win rates, but both groups share that bias, so the difference mostly cancels it). ~400 items are
+tested per character, so an item is flagged only at z >= 3.5. The all-characters result combines the
+per-character ones (inverse-variance weights): testing on the all-characters table compares a Silent
+card with every character's win rate, and the character mix differs between the skill groups.
+
+First build (2026-12-19): nothing per character (closest: Fishing Rod for Silent z 2.8, Crescent
+Spear for Regent z 2.9); all characters: Fishing Rod (-0.26 under 30%, +0.10 above 50%, z 3.6).
+The log lists the closest candidates each day.
+
 ## Potions players keep (`potion_guide`)
 
 Run files list potions taken, bought, used and thrown away per floor, so each player's belt is
@@ -346,6 +360,13 @@ so about one false hit). Slopes are shrunk toward zero as if 200 more runs showe
 The mod counts your deck's cards of that kind and shifts the item by slope x (your count - the
 average count when runs took it), at most 5 cards either way, as part of its synergy (same cap as
 pair combos). The tip says e.g. "Better with your 4 Powers: +2.1% (runs that took it had 1.9 then)".
+
+## Multiplayer tiers (client)
+
+Multiplayer has far fewer runs per character, so a card with ~100 multiplayer runs could be S on luck
+(Grand Finale: +10pp in multiplayer, -8pp solo). In multiplayer a card's or relic's score is 30%
+multiplayer and 70% singleplayer, for items with data in both; items only multiplayer has keep their
+multiplayer score. Ranking, Act 1 and the shop all use the blend (Grand Finale: S -> B).
 
 ## Combos with what you hold (client)
 
