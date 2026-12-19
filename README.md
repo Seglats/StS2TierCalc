@@ -258,7 +258,7 @@ events and potions from older top-up versions are always counted.
 
 - Each card, relic and potion is shrunk toward the average result of its own rarity (capped at ±5pp), not toward "no effect", so rarity is part of the tier. Ancient cards and relics count as rare.
 - Starter, curse and quest cards are kept out of the card ranking pool (nobody picks them from a reward).
-- Rarity balance: a card's strength mixes its rank among all cards (75%) with its rank among cards of its own rarity (25%), so being rare doesn't by itself put it far above the commons beside it. On card rewards where every card is rare (boss rewards, White Star elites), the rank among rares counts 50% and no rare is shown below D.
+- Rarity balance, **compendium only** (no run in progress): a card's strength mixes its rank among all cards (75%) with its rank among cards of its own rarity (25%), so being rare doesn't by itself put it far above the commons beside it. During a run (rewards, shop, deck) the tier is the plain rank among all cards, so the choice in front of you is graded as it is; the rare-only reward balance (rank among rares 50%, no rare below D) is off too.
 - Shop: the usual price counts half (it is set by rarity, which the tier already has); a price above or below the usual one counts in full.
 - Combo and upgrade tips are only shown outside fights.
 - Foul Potion gets no tier: it is mostly thrown at the Merchant for 100 Gold, so it depends on the map. A hover tip says so instead.
@@ -315,6 +315,16 @@ All characters, A8+:
 - `rooms`: per room type, fights entered holding the potion and fights it was used in. The mod's
   tip says whether players use it freely or save it (Mazaleth's Gift: 2% of normal fights, 65% of
   bosses). How long a potion is held hardly differs between potions (3-5 floors), so it isn't used.
+
+## Cards from one event option (`card_sources`)
+
+Cards gained on a floor where an event option was picked are counted per option. A card that gets
+80%+ of those gains (30+) from one option comes from it: Spoils Map from The Legends Were True →
+Nab the Map, Byrdonis Egg, Mighty Weapon/Shield, Ultimate Strike/Defend, ... Options that give many
+different cards (more than 3; Reflections duplicates your deck, Trash Heap grabs a random card)
+are nobody's source. The mod shows the option's tier on these cards, since the choice was the
+option; curses keep their own tier (ranked among curses, never above A), and the starting curse
+(Ascender's Bane) gets none.
 
 ## Upgrades (`upgraded` / `not_upgraded`)
 

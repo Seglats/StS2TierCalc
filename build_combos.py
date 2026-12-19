@@ -342,6 +342,37 @@ def card_trait_map(cards: list[dict]) -> dict[str, dict[str, str]]:
 POTION_PRIOR_GAMES = 5
 
 
+# A card counts as coming from an event option when that option accounts for this share of its gains
+# on event floors (and there are at least CARD_SOURCE_MIN_GAINS of them).
+CARD_SOURCE_SHARE = 0.8
+CARD_SOURCE_MIN_GAINS = 30
+CARD_SOURCE_MAX_CARDS = 3  # an option giving more different cards than this is no card's source
+
+
+def card_sources(gains: dict[str, dict[str, int]]) -> dict[str, str]:
+    """Card id -> the event option that gives it (Spoils Map -> THE_LEGENDS_WERE_TRUE...NAB_THE_MAP).
+
+    The mod shows that option's tier on cards you can't pick yourself (quest cards and the like),
+    since the choice was the option, not the card."""
+    # Options that give many different cards copy or randomise them (Reflections duplicates your deck,
+    # Trash Heap grabs a random card): they aren't the source of any one card.
+    cards_per_option: dict[str, int] = defaultdict(int)
+    for by_option in gains.values():
+        for option, n in by_option.items():
+            if n >= 5:
+                cards_per_option[option] += 1
+    out = {}
+    for card, by_option in sorted(gains.items()):
+        by_option = {o: n for o, n in by_option.items() if cards_per_option[o] <= CARD_SOURCE_MAX_CARDS}
+        if not by_option:
+            continue
+        total = sum(gains[card].values())
+        option, n = max(by_option.items(), key=lambda x: x[1])
+        if total >= CARD_SOURCE_MIN_GAINS and n >= CARD_SOURCE_SHARE * total:
+            out[card] = option
+    return out
+
+
 def potion_guide(swaps: dict[tuple[str, str], float], rooms: dict[str, dict[str, list[float]]]) -> dict:
     """Replace ratings and where potions get used (all characters, A8+).
 
@@ -437,6 +468,8 @@ class PlayerRun(NamedTuple):
     potion_swaps: tuple = ()
     # (potion id, room type, used) for each potion held entering a fight (tracked from rewards and shops)
     potion_rooms: tuple = ()
+    # (card id, event option key) for each card gained on a floor where an event option was picked
+    event_cards: tuple = ()
 
 
 def option_key(title_key: str) -> str:
@@ -446,7 +479,7 @@ def option_key(title_key: str) -> str:
 
 def walk_points(run: dict, lost_run: bool) -> dict:
     """Event options, potion picks, potion uses, Ancient relics, enchanted and upgraded cards per player id."""
-    out: dict = defaultdict(lambda: ([], [], [], [], [], [], [], [], []))
+    out: dict = defaultdict(lambda: ([], [], [], [], [], [], [], [], [], []))
     # Each player's potion belt, from potions taken from rewards and bought, minus used and thrown
     # away. Potions made by cards, relics or events aren't in the run file, so they are missing.
     belts: dict = defaultdict(list)
@@ -459,7 +492,7 @@ def walk_points(run: dict, lost_run: bool) -> dict:
         # The fight was lost if the run ended in it (abandoned runs excluded: nobody died).
         lost = combat and lost_run and i == len(points) - 1
         for ps in point.get("player_stats") or []:
-            events, potions, fights, ancients, enchants, upgrades, offers, swaps, rooms = out[ps.get("player_id")]
+            events, potions, fights, ancients, enchants, upgrades, offers, swaps, rooms, event_cards = out[ps.get("player_id")]
             belt = belts[ps.get("player_id")]
             used = [x for x in ps.get("potion_used") or [] if x]
             if combat:
@@ -496,10 +529,16 @@ def walk_points(run: dict, lost_run: bool) -> dict:
                 ench = (card.get("enchantment") or {}).get("id")
                 if c.get("was_picked") and ench and card.get("id"):
                     enchants.append((f"{ench}|{card['id']}", floor))
+            picked_options = []
             for c in ps.get("event_choices") or []:
                 key = (c.get("title") or {}).get("key")
                 if key and ".options." in key:
                     events.append((option_key(key), floor))
+                    picked_options.append(option_key(key))
+            for c in ps.get("cards_gained") or []:
+                card = c.get("id") if isinstance(c, dict) else c
+                if card:
+                    event_cards.extend((card, o) for o in picked_options)
             potions.extend((x, floor) for x in gained)
             if combat:
                 for x in ps.get("potion_used") or []:
@@ -571,7 +610,7 @@ def read_runs(path: Path, limit: int | None, info: ReadStats):
                         info.late_rerolls += reroll and combats == 1
                         if weight <= 0:
                             continue
-                    events, potions, fights, ancients, enchants, upgrades, offers, swaps, rooms = per_player.get(p.get("id"), ((),) * 9)
+                    events, potions, fights, ancients, enchants, upgrades, offers, swaps, rooms, event_cards = per_player.get(p.get("id"), ((),) * 10)
                     upgraded: dict[str, int] = {}
                     for x in p.get("deck") or []:
                         if "id" in x and (x.get("current_upgrade_level") or 0) > 0:
@@ -583,7 +622,8 @@ def read_runs(path: Path, limit: int | None, info: ReadStats):
                                     weight, floors, reached, bracket=bracket, pairs_only=pairs_only, events=tuple(events),
                                     potions=tuple(potions), potion_fights=tuple(fights), ancients=tuple(ancients),
                                     act1_end=act1_end, enchants=tuple(enchants), upgraded=tuple(upgraded.items()),
-                                    offers=tuple(offers), potion_swaps=tuple(swaps), potion_rooms=tuple(rooms))
+                                    offers=tuple(offers), potion_swaps=tuple(swaps), potion_rooms=tuple(rooms),
+                                    event_cards=tuple(event_cards))
                     count += 1
                     if limit and count >= limit:
                         return
@@ -599,7 +639,7 @@ def read_runs(path: Path, limit: int | None, info: ReadStats):
 # in the cache are read in parallel, one process per file (threads would not help: JSON parsing holds
 # Python's global lock).
 
-PARSE_VERSION = 7  # bump whenever read_runs / walk_points change what they produce
+PARSE_VERSION = 8  # bump whenever read_runs / walk_points change what they produce
 
 
 def _parse_key(path: Path, limit: int | None) -> str:
@@ -1111,8 +1151,11 @@ def main() -> int:
     encounter_loss = EncounterLoss([(e, room, lost, w) for _, _, r, w, _ in pending if not r.pairs_only
                                     for x, e, room, lost in r.potion_fights if x in owner])
     potion_swaps: dict[tuple[str, str], float] = defaultdict(float)
+    event_cards: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     potion_rooms: dict[str, dict[str, list[float]]] = defaultdict(dict)
     for key, mine, r, w, changed_since in pending:
+        for card, option in r.event_cards:  # every run: which option gives a card doesn't depend on difficulty
+            event_cards[card][option] += 1
         rt = reach_by[(*key, r.bracket)]  # lower Ascensions have their own (PAIR_BRACKETS)
         expected = {i: rt.at(r.floors.get(i, 1)) for i in mine}
         pair_stats[key].add(mine, r.win, w, expected)
@@ -1265,6 +1308,7 @@ def main() -> int:
         "schema": SCHEMA,
         "enchant_guide": guide,
         "potion_guide": potion_guide(potion_swaps, potion_rooms),
+        "card_sources": card_sources(event_cards),
         "status": "wip",
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "game_version": version,
